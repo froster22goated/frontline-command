@@ -71,10 +71,9 @@ public class LoadoutScreen extends FrontlineSubScreen {
             copyFromPlayer();
             rebuildWidgets();
         }));
-        addRenderableWidget(Widgets.button(104, by, 90, 18, "Save as preset", () -> {
-            Presets.save(l);
-            com.frontline.client.CommanderClient.flash("Saved preset '" + l.name + "'");
-        }));
+        // naming and overwrite confirmation happen in the preset screen; picking a preset there loads it into this editor
+        addRenderableWidget(Widgets.button(104, by, 90, 18, "Presets...", () ->
+                minecraft.setScreen(new PresetScreen(this, "Saved units", () -> l, l::setFrom))));
         addRenderableWidget(Widgets.button(width - 70, by, 60, 18, "Done", this::onClose));
     }
 

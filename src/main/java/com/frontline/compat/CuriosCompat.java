@@ -41,6 +41,15 @@ public final class CuriosCompat {
         return CuriosApi.getCuriosInventory(e).map(inv -> java.util.List.copyOf(inv.getCurios().keySet())).orElse(java.util.List.of());
     }
 
+    /** Like {@link #canEquip} but false when Curios can't tell (tests). */
+    public static boolean canEquipStrict(String slot, ItemStack stack) {
+        try {
+            return CuriosApi.getItemStackSlots(stack, true).containsKey(slot);
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
     /** Can this item go in that curio slot? Uses Curios' own validation (tags, predicates). */
     public static boolean canEquip(String slot, ItemStack stack) {
         try {

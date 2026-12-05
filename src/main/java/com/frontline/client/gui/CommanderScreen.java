@@ -155,13 +155,9 @@ public class CommanderScreen extends Screen {
     }
 
     private void infantryTab(int x, int y, int w) {
-        addRenderableWidget(Widgets.dynamic(x, y, w, 18, () -> "Unit: " + infantry.name, () -> {
-            presets = Presets.all();
-            presetIndex = Math.floorMod(presetIndex + (hasShiftDown() ? -1 : 1), presets.size());
-            int team = infantry.team;
-            infantry = presets.get(presetIndex).copy(registry());
-            infantry.team = team;
-        }));
+        // saved units: pick one to spawn (a copy, so editing never changes the saved preset), or save this one
+        addRenderableWidget(Widgets.button(x, y, w, 18, "Unit: " + infantry.name + "  ▼", () ->
+                minecraft.setScreen(new PresetScreen(this, "Saved units", () -> infantry, l -> infantry = l))));
         y += 20;
         addRenderableWidget(Widgets.button(x, y, w, 18, "Edit loadout / AI...", () ->
                 minecraft.setScreen(new LoadoutScreen(this, "Unit loadout", infantry, l -> infantry = l))));
@@ -195,6 +191,9 @@ public class CommanderScreen extends Screen {
         y += 8 * 11 + 6;
         addRenderableWidget(Widgets.dynamic(x, y, w / 2 - 1, 18, () -> "Crew: " + (crew ? "ON" : "OFF"), () -> crew = !crew));
         addRenderableWidget(Widgets.dynamic(x + w / 2 + 1, y, w / 2 - 1, 18, () -> fullCrew ? "All seats" : "Gun seats", () -> fullCrew = !fullCrew));
+        y += 20;
+        addRenderableWidget(Widgets.button(x, y, w, 18, "Crew: " + crewLoadout.name + "  ▼", () ->
+                minecraft.setScreen(new PresetScreen(this, "Crew: saved units", () -> crewLoadout, l -> crewLoadout = l))));
         y += 20;
         addRenderableWidget(Widgets.button(x, y, w, 18, "Edit crew loadout...", () ->
                 minecraft.setScreen(new LoadoutScreen(this, "Crew loadout", crewLoadout, l -> crewLoadout = l))));
@@ -244,6 +243,12 @@ public class CommanderScreen extends Screen {
         addRenderableWidget(Widgets.button(x, y, bw, 16, "Possess (X)", this::possess));
         addRenderableWidget(Widgets.button(x + bw + 2, y, bw, 16, "Edit units...", this::editSelected));
         y += 18;
+        var savePreset = Widgets.button(x, y, w, 16, "Save unit as preset...", () -> requestLoadout("preset"));
+        savePreset.setTooltip(net.minecraft.client.gui.components.Tooltip.create(Component.literal(
+                "Saves the selected soldier's gear, curios and AI settings. Spawn it again any time from Troops > Unit, "
+                        + "or with /frontline preset spawn <name>.")));
+        addRenderableWidget(savePreset);
+        y += 18;
         addRenderableWidget(Widgets.dynamic(x, y, bw, 16, () -> "Set team", () -> {
             CompoundTag t = new CompoundTag();
             t.putInt("value", CommanderClient.team);
@@ -288,34 +293,38 @@ public class CommanderScreen extends Screen {
         CommanderClient.send(new Net.Command(new int[]{id}, tag("action", "possess")));
     }
 
-    private void editSelected() {
-        SoldierEntity first = null;
-        for (int id : CommanderClient.selected) {
-            Entity e = minecraft.level.getEntity(id);
-            if (e instanceof SoldierEntity s) {
-                first = s;
-                break;
-            }
-            if (e != null) for (Entity p : e.getPassengers()) if (p instanceof SoldierEntity s) first = s;
-            if (first != null) break;
+    /**
+     * Asks the server for the first selected soldier's full configuration (the client doesn't know its accuracy,
+     * courage, ranges, ammo settings...). The answer arrives in {@link #onLoadoutData}.
+     */
+    private void requestLoadout(String purpose) {
+        if (CommanderClient.selected.isEmpty()) {
+            CommanderClient.flash("Select a soldier first");
+            return;
         }
-        if (first == null) return;
-        UnitLoadout l = new UnitLoadout();
-        l.name = first.getName().getString();
-        l.team = first.getTeamId();
-        l.mode = first.getMode().ordinal();
-        l.smartness = first.getSmartness();
-        l.skin = first.getSkin();
-        l.maxHealth = first.getMaxHealth();
-        l.mainHand = first.getMainHandItem().copy();
-        l.offHand = first.getOffhandItem().copy();
-        for (EquipmentSlot s : new EquipmentSlot[]{EquipmentSlot.HEAD, EquipmentSlot.CHEST, EquipmentSlot.LEGS, EquipmentSlot.FEET}) l.setArmor(s, first.getItemBySlot(s).copy());
-        if (Mods.CURIOS) l.curios.putAll(com.frontline.compat.CuriosCompat.read(first));
-        minecraft.setScreen(new LoadoutScreen(this, "Edit " + CommanderClient.selected.size() + " unit(s)", l, edited -> {
-            CompoundTag t = new CompoundTag();
-            t.put("loadout", edited.toTag(registry()));
-            CommanderClient.command("edit", t);
-        }));
+        CompoundTag t = new CompoundTag();
+        t.putString("purpose", purpose);
+        CommanderClient.command("get_loadout", t);
+    }
+
+    private void editSelected() {
+        requestLoadout("edit");
+    }
+
+    /** Server answer to "get_loadout": open the editor, or the preset screen to save that soldier's configuration. */
+    public static void onLoadoutData(com.frontline.net.Net.LoadoutData d) {
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.level == null || !(mc.screen instanceof CommanderScreen screen)) return;
+        UnitLoadout l = UnitLoadout.fromTag(d.loadout(), mc.level.registryAccess());
+        if (d.purpose().equals("preset")) {
+            mc.setScreen(new PresetScreen(screen, "Save '" + l.name + "' as a preset", () -> l, picked -> infantry = picked));
+        } else {
+            mc.setScreen(new LoadoutScreen(screen, "Edit " + CommanderClient.selected.size() + " unit(s)", l, edited -> {
+                CompoundTag t = new CompoundTag();
+                t.put("loadout", edited.toTag(registry()));
+                CommanderClient.command("edit", t);
+            }));
+        }
     }
 
     private static CompoundTag tag(String k, String v) {

@@ -50,6 +50,37 @@ public class UnitLoadout {
         return fromTag(toTag(provider), provider);
     }
 
+    /** Makes this loadout the same as {@code o} (fields are shared, so pass a copy). */
+    public void setFrom(UnitLoadout o) {
+        name = o.name;
+        team = o.team;
+        skin = o.skin;
+        maxHealth = o.maxHealth;
+        speed = o.speed;
+        smartness = o.smartness;
+        accuracy = o.accuracy;
+        courage = o.courage;
+        viewRange = o.viewRange;
+        hearingRange = o.hearingRange;
+        mode = o.mode;
+        fireDiscipline = o.fireDiscipline;
+        unlimitedAmmo = o.unlimitedAmmo;
+        spareMagazines = o.spareMagazines;
+        grenades = o.grenades;
+        engageMonsters = o.engageMonsters;
+        engagePlayers = o.engagePlayers;
+        useCover = o.useCover;
+        canBandage = o.canBandage;
+        mainHand = o.mainHand;
+        offHand = o.offHand;
+        head = o.head;
+        chest = o.chest;
+        legs = o.legs;
+        feet = o.feet;
+        curios.clear();
+        curios.putAll(o.curios);
+    }
+
     public ItemStack armor(EquipmentSlot slot) {
         return switch (slot) {
             case HEAD -> head;

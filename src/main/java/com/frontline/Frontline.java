@@ -49,6 +49,7 @@ public class Frontline {
         NeoForge.EVENT_BUS.register(GunEventHooks.class);
         NeoForge.EVENT_BUS.register(ServerEvents.class);
         if (Mods.TACZ) NeoForge.EVENT_BUS.register(com.frontline.ai.TaczHooks.class);
+        if (Mods.CURIOS) NeoForge.EVENT_BUS.register(com.frontline.compat.CuriosDeathRules.class);
         LOG.info("Frontline Command loaded (TACZ={}, PointBlank={}, SuperbWarfare={}, Curios={}, FracturePoint={}, Ragdollified={})",
                 Mods.TACZ, Mods.POINTBLANK, Mods.SUPERB_WARFARE, Mods.CURIOS, Mods.FRACTURE_POINT, Mods.RAGDOLLIFIED);
     }

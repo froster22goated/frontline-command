@@ -319,6 +319,11 @@ public final class ClientAutoTest {
                 l.smartness = 80;
                 l.mainHand = GUN.isEmpty() ? DefaultGear.rifle(level) : taczGun(level, GUN);
                 l.mode = com.frontline.entity.UnitEnums.Mode.DEFEND.ordinal();
+                if (!blue) {
+                    // kit for the death test: an iron helmet and the first Fracture Point curio that fits a soldier slot
+                    l.head = new ItemStack(net.minecraft.world.item.Items.IRON_HELMET);
+                    if (com.frontline.compat.Mods.CURIOS) fightCurio(l);
+                }
                 double x = -4 + (i % 3) * 4 + 0.5;
                 SoldierEntity s = SpawnService.soldier(level, l, new Vec3(x, -60, blue ? -13.5 : 13.5), blue ? 0 : 180, null);
                 fightIds[i] = s == null ? -1 : s.getId();
@@ -347,8 +352,46 @@ public final class ClientAutoTest {
             for (int i = 0; i < 6; i++)
                 log("fight result " + (i < 3 ? "blue(full wall) " : "red(half wall) ") + i + " shots=" + fightShots[i]
                         + " coverShots=" + fightCoverShots[i] + " sidestepShots=" + fightPeekShots[i] + " coverTicks=" + fightCoverTicks[i]);
+            // death test: the red squad wears a helmet and a curio; killing them must drop nothing
+            ServerLevel level = srv.overworld();
+            for (int i = 3; i < 6; i++) {
+                if (level.getEntity(fightIds[i]) instanceof SoldierEntity s) {
+                    log("death test before: " + s.getName().getString() + " head=" + s.getItemBySlot(net.minecraft.world.entity.EquipmentSlot.HEAD)
+                            + " curios=" + (com.frontline.compat.Mods.CURIOS ? com.frontline.compat.CuriosCompat.read(s).toString() : "n/a"));
+                    s.hurt(level.damageSources().generic(), 10000f);
+                }
+            }
         });
-        if (t == 1320) mc.stop();
+        if (t == 1330) srv.execute(() -> {
+            var items = srv.overworld().getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class,
+                    new net.minecraft.world.phys.AABB(-30, -70, -30, 30, -40, 30));
+            log("death test: dropped item entities=" + items.size() + " " + items.stream().map(e -> e.getItem().toString()).toList());
+        });
+        // preset test: save a live soldier's configuration, then spawn two from it by name
+        if (t == 1340) server(mc, "frontline preset save \"Autotest Unit\" @e[type=frontline:soldier,limit=1,sort=nearest]");
+        if (t == 1350) server(mc, "frontline preset spawn \"Autotest Unit\" 2 0 -60 0");
+        if (t == 1360) srv.execute(() -> {
+            var found = com.frontline.entity.PresetStore.find("Autotest Unit", srv.registryAccess());
+            long spawned = srv.overworld().getEntitiesOfClass(SoldierEntity.class, new net.minecraft.world.phys.AABB(-3, -62, -3, 3, -56, 3)).size();
+            log("preset test: saved=" + found.isPresent() + found.map(l -> " name=" + l.name + " smart=" + l.smartness + " hp=" + l.maxHealth
+                    + " gun=" + l.mainHand.getHoverName().getString()).orElse("") + " spawned near 0,0=" + spawned);
+            com.frontline.entity.PresetStore.delete("Autotest Unit");
+        });
+        if (t == 1380) mc.stop();
+    }
+
+    private static void fightCurio(UnitLoadout l) {
+        for (var item : BuiltInRegistries.ITEM) {
+            var id = BuiltInRegistries.ITEM.getKey(item);
+            if (!id.getNamespace().equals("fracturepoint")) continue;
+            ItemStack st = new ItemStack(item);
+            for (String slot : new String[]{"uniform", "body", "backpack", "back", "mask", "shoulderpads", "belt", "head"}) {
+                if (com.frontline.compat.CuriosCompat.canEquipStrict(slot, st)) {
+                    l.curios.put(slot, st);
+                    return;
+                }
+            }
+        }
     }
 
     private static ItemStack taczGun(ServerLevel level, String id) {

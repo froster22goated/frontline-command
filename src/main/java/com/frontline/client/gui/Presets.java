@@ -1,26 +1,16 @@
 package com.frontline.client.gui;
 
+import com.frontline.entity.PresetStore;
 import com.frontline.entity.UnitEnums;
 import com.frontline.entity.UnitLoadout;
 import net.minecraft.client.Minecraft;
-import net.minecraft.nbt.CompoundTag;
-import net.minecraft.nbt.NbtAccounter;
-import net.minecraft.nbt.NbtIo;
-import net.neoforged.fml.loading.FMLPaths;
 
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.stream.Stream;
 
-/** Built-in unit templates plus the player's saved ones (config/frontline/presets/*.dat). */
+/** Built-in unit templates plus the player's saved ones (config/frontline/presets/*.dat, see {@link PresetStore}). */
 public final class Presets {
     private Presets() {}
-
-    static Path dir() {
-        return FMLPaths.CONFIGDIR.get().resolve("frontline").resolve("presets");
-    }
 
     public static List<UnitLoadout> all() {
         List<UnitLoadout> out = new ArrayList<>(builtIn());
@@ -66,32 +56,25 @@ public final class Presets {
     }
 
     public static List<UnitLoadout> saved() {
-        List<UnitLoadout> out = new ArrayList<>();
         Minecraft mc = Minecraft.getInstance();
-        if (mc.level == null || !Files.isDirectory(dir())) return out;
-        try (Stream<Path> files = Files.list(dir())) {
-            for (Path p : files.filter(f -> f.toString().endsWith(".dat")).sorted().toList()) {
-                try {
-                    CompoundTag t = NbtIo.readCompressed(p, NbtAccounter.unlimitedHeap());
-                    out.add(UnitLoadout.fromTag(t, mc.level.registryAccess()));
-                } catch (Exception ignored) {
-                }
-            }
-        } catch (Exception ignored) {
-        }
-        return out;
+        if (mc.level == null) return new ArrayList<>();
+        return PresetStore.load(mc.level.registryAccess());
     }
 
-    public static void save(UnitLoadout l) {
+    /** True for the built-in templates (they can be edited and saved under a new name, not deleted). */
+    public static boolean isBuiltIn(String name) {
+        for (UnitLoadout l : builtIn()) if (l.name.equals(name)) return true;
+        return false;
+    }
+
+    /** Saves under the loadout's name, overwriting a saved preset of that name. Returns false on failure. */
+    public static boolean save(UnitLoadout l) {
         Minecraft mc = Minecraft.getInstance();
-        if (mc.level == null) return;
-        try {
-            Files.createDirectories(dir());
-            String file = l.name.replaceAll("[^A-Za-z0-9_\\- ]", "_").trim();
-            if (file.isEmpty()) file = "unit";
-            NbtIo.writeCompressed(l.toTag(mc.level.registryAccess()), dir().resolve(file + ".dat"));
-        } catch (Exception e) {
-            com.frontline.Frontline.LOG.warn("Could not save preset", e);
-        }
+        if (mc.level == null) return false;
+        return PresetStore.save(l, mc.level.registryAccess());
+    }
+
+    public static boolean delete(String name) {
+        return PresetStore.delete(name);
     }
 }

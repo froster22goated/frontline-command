@@ -82,6 +82,22 @@ public final class Net {
         @Override public Type<? extends CustomPacketPayload> type() { return TYPE; }
     }
 
+    /**
+     * A placed soldier's full configuration (gear, curios, AI stats), sent on request ("get_loadout" command) so the
+     * commander can edit it or save it as a preset. {@code purpose} is "edit" or "preset".
+     */
+    public record LoadoutData(int entityId, String purpose, CompoundTag loadout) implements CustomPacketPayload {
+        public static final Type<LoadoutData> TYPE = new Type<>(id("loadout_data"));
+        public static final StreamCodec<FriendlyByteBuf, LoadoutData> CODEC = StreamCodec.of(
+                (buf, p) -> {
+                    buf.writeVarInt(p.entityId);
+                    buf.writeUtf(p.purpose);
+                    buf.writeNbt(p.loadout);
+                },
+                buf -> new LoadoutData(buf.readVarInt(), buf.readUtf(), buf.readNbt()));
+        @Override public Type<? extends CustomPacketPayload> type() { return TYPE; }
+    }
+
     public static void register(RegisterPayloadHandlersEvent event) {
         PayloadRegistrar r = event.registrar("1");
         r.playToServer(CommanderMode.TYPE, CommanderMode.CODEC, (p, ctx) -> ctx.enqueueWork(() -> CommandService.commanderMode((ServerPlayer) ctx.player(), p)));
@@ -90,6 +106,7 @@ public final class Net {
         r.playToServer(Battle.TYPE, Battle.CODEC, (p, ctx) -> ctx.enqueueWork(() -> CommandService.battle((ServerPlayer) ctx.player(), p.action(), p.value())));
         r.playToClient(KnockdownPayload.TYPE, KnockdownPayload.CODEC, (p, ctx) -> ctx.enqueueWork(() -> com.frontline.client.ClientNet.knockdown(p)));
         r.playToClient(State.TYPE, State.CODEC, (p, ctx) -> ctx.enqueueWork(() -> com.frontline.client.ClientNet.state(p)));
+        r.playToClient(LoadoutData.TYPE, LoadoutData.CODEC, (p, ctx) -> ctx.enqueueWork(() -> com.frontline.client.ClientNet.loadoutData(p)));
     }
 
     @SuppressWarnings("unused")

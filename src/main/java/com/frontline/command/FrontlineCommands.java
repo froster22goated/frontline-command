@@ -36,6 +36,88 @@ public final class FrontlineCommands {
         return n;
     }
 
+    // ------------------------------------------------------------------ presets (saved unit configurations)
+
+    private static final com.mojang.brigadier.suggestion.SuggestionProvider<CommandSourceStack> PRESET_NAMES = (c, b) ->
+            net.minecraft.commands.SharedSuggestionProvider.suggest(
+                    com.frontline.entity.PresetStore.names(c.getSource().registryAccess()).stream()
+                            .map(n -> n.matches("[A-Za-z0-9_\\-.+]+") ? n : "\"" + n.replace("\"", "") + "\""), b);
+
+    private static int presetSpawn(CommandSourceStack src, String name, int count, net.minecraft.world.phys.Vec3 pos) {
+        var level = src.getLevel();
+        var found = com.frontline.entity.PresetStore.find(name, level.registryAccess());
+        if (found.isEmpty()) {
+            src.sendFailure(Component.literal("No preset called '" + name + "'. /frontline preset list shows them."));
+            return 0;
+        }
+        com.frontline.entity.UnitLoadout l = found.get();
+        float yaw = src.getRotation().y;
+        var slots = count == 1 ? java.util.List.of(pos) : Formation.slots("line", pos, yaw, count, level);
+        int n = 0;
+        for (var p : slots) if (SpawnService.soldier(level, l.copy(level.registryAccess()), p, yaw, src.getPlayer()) != null) n++;
+        int fn = n;
+        src.sendSuccess(() -> Component.literal("Spawned " + fn + "x " + l.name), true);
+        return n;
+    }
+
+    private static int presetSave(CommandSourceStack src, String name, Entity unit) {
+        if (!(unit instanceof SoldierEntity s)) {
+            src.sendFailure(Component.literal("That is not a Frontline soldier"));
+            return 0;
+        }
+        com.frontline.entity.UnitLoadout l = CommandService.configOf(s);
+        l.name = name;
+        boolean existed = com.frontline.entity.PresetStore.exists(name);
+        if (!com.frontline.entity.PresetStore.save(l, src.registryAccess())) {
+            src.sendFailure(Component.literal("Could not save preset '" + name + "' (see log)"));
+            return 0;
+        }
+        src.sendSuccess(() -> Component.literal((existed ? "Overwrote" : "Saved") + " preset '" + name + "'"), true);
+        return 1;
+    }
+
+    private static int presetList(CommandSourceStack src) {
+        var all = com.frontline.entity.PresetStore.load(src.registryAccess());
+        if (all.isEmpty()) {
+            src.sendSuccess(() -> Component.literal("No saved presets. Save one from the commander screen (Orders > Save unit as preset) "
+                    + "or with /frontline preset save <name> <soldier>."), false);
+            return 0;
+        }
+        for (var l : all) {
+            String line = String.format("%s  [team %s, %s, smart %d, hp %.0f, %s]", l.name, com.frontline.entity.UnitEnums.Team.byId(l.team).name(),
+                    com.frontline.entity.UnitEnums.Mode.byId(l.mode).label, l.smartness, l.maxHealth,
+                    l.mainHand.isEmpty() ? "unarmed" : l.mainHand.getHoverName().getString());
+            src.sendSuccess(() -> Component.literal(line), false);
+        }
+        return all.size();
+    }
+
+    private static com.mojang.brigadier.builder.LiteralArgumentBuilder<CommandSourceStack> presetCommand() {
+        return Commands.literal("preset")
+                .then(Commands.literal("list").executes(c -> presetList(c.getSource())))
+                .then(Commands.literal("spawn").then(Commands.argument("name", com.mojang.brigadier.arguments.StringArgumentType.string()).suggests(PRESET_NAMES)
+                        .executes(c -> presetSpawn(c.getSource(), com.mojang.brigadier.arguments.StringArgumentType.getString(c, "name"), 1, c.getSource().getPosition()))
+                        .then(Commands.argument("count", IntegerArgumentType.integer(1, 32))
+                                .executes(c -> presetSpawn(c.getSource(), com.mojang.brigadier.arguments.StringArgumentType.getString(c, "name"),
+                                        IntegerArgumentType.getInteger(c, "count"), c.getSource().getPosition()))
+                                .then(Commands.argument("pos", net.minecraft.commands.arguments.coordinates.Vec3Argument.vec3())
+                                        .executes(c -> presetSpawn(c.getSource(), com.mojang.brigadier.arguments.StringArgumentType.getString(c, "name"),
+                                                IntegerArgumentType.getInteger(c, "count"), net.minecraft.commands.arguments.coordinates.Vec3Argument.getVec3(c, "pos")))))))
+                .then(Commands.literal("save").then(Commands.argument("name", com.mojang.brigadier.arguments.StringArgumentType.string())
+                        .then(Commands.argument("soldier", EntityArgument.entity())
+                                .executes(c -> presetSave(c.getSource(), com.mojang.brigadier.arguments.StringArgumentType.getString(c, "name"),
+                                        EntityArgument.getEntity(c, "soldier"))))))
+                .then(Commands.literal("delete").then(Commands.argument("name", com.mojang.brigadier.arguments.StringArgumentType.string()).suggests(PRESET_NAMES)
+                        .executes(c -> {
+                            String name = com.mojang.brigadier.arguments.StringArgumentType.getString(c, "name");
+                            var found = com.frontline.entity.PresetStore.find(name, c.getSource().registryAccess());
+                            boolean ok = com.frontline.entity.PresetStore.delete(found.map(l -> l.name).orElse(name));
+                            if (ok) c.getSource().sendSuccess(() -> Component.literal("Deleted preset '" + name + "'"), true);
+                            else c.getSource().sendFailure(Component.literal("No preset called '" + name + "'"));
+                            return ok ? 1 : 0;
+                        })));
+    }
+
     private static int deploy(CommandSourceStack src, net.minecraft.resources.ResourceLocation id, int team, net.minecraft.world.phys.Vec3 pos, boolean crew, boolean airborne) {
         var level = src.getLevel();
         net.minecraft.nbt.CompoundTag d = new net.minecraft.nbt.CompoundTag();
@@ -169,6 +251,7 @@ public final class FrontlineCommands {
                             return n;
                         }))))
                 .then(Commands.literal("status").executes(c -> status(c.getSource())))
+                .then(presetCommand())
                 .then(Commands.literal("aipause").executes(c -> {
                     BattleState.setAiOnlyPause(!BattleState.isAiPaused());
                     c.getSource().sendSuccess(() -> Component.literal("AI paused: " + BattleState.isAiPaused()), false);

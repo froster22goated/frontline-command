@@ -1,9 +1,9 @@
-# Downloads the compile-time mod jars into .\libs (they are not bundled with Frontline).
+﻿# Downloads the compile-time mod jars into .\libs (they are not bundled with Frontline).
 # Run from the project folder:  powershell -ExecutionPolicy Bypass -File .\fetch-libs.ps1
 $ErrorActionPreference = "Stop"
 New-Item -ItemType Directory -Force -Path "libs" | Out-Null
 $jars = @(
-  "https://cdn.modrinth.com/data/OypNE65K/versions/62q6mB5Q/tacz-neoforge-1.21.1-1.1.8-hotfix-r7.jar",
+  "https://cdn.modrinth.com/data/SzzJttH8/versions/tJiZL0He/tacz-neoforge-1.21.1-1.2.0-hotfix.jar",
   "https://cdn.modrinth.com/data/Cd3DYqzn/versions/izD7dnxq/superbwarfare-0.8.9.2-hotfix-mc1.21.1-e0c2b27f.jar",
   "https://cdn.modrinth.com/data/N4vy2cag/versions/7pJnGOUF/fracturepoint-1.21.1-3.0.0-PT1-fix.jar",
   "https://cdn.modrinth.com/data/og4KPYmA/versions/7jPye7PA/pointblank-neoforge-1.21-2.2.0.jar",

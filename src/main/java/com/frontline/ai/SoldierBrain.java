@@ -85,6 +85,11 @@ public final class SoldierBrain {
     private int healTicks;
     private Vec3 lastPos = Vec3.ZERO;
     private int stuckTicks;
+    @Nullable private Vec3 moveGoal;
+    /** A short sidestep (strafe, clearing a friendly's line of fire) is under way: don't cancel its path. */
+    private int sidestepTicks;
+    /** Was in combat; used to re-anchor attacking units when the fight ends. */
+    private boolean fought;
 
     public SoldierBrain(SoldierEntity s) {
         this.s = s;
@@ -195,7 +200,8 @@ public final class SoldierBrain {
 
         if (handleHealing(smart)) return;
 
-        if (state == State.COVER || needsCover(w, smart)) {
+        // State.COVER without a cover spot (hiding from armour) must not re-run the cover search every tick
+        if ((state == State.COVER && cover != null) || needsCover(w, smart)) {
             if (coverTick(w, smart)) return;
         }
 
@@ -205,6 +211,7 @@ public final class SoldierBrain {
         }
 
         if (primary != null && primary.detected()) {
+            fought = true;
             combatTick(w, smart);
             return;
         }
@@ -212,6 +219,12 @@ public final class SoldierBrain {
         s.setAimingSynced(false);
         w.setAiming(s, false);
         w.releaseTrigger(s);
+        sidestepTicks = 0;
+        if (fought) {
+            // fight over: attacking units hold the ground they took instead of walking back to where they spawned
+            fought = false;
+            if (s.getMode() == Mode.ATTACK || s.getMode() == Mode.FLANK) s.setAnchor(s.position());
+        }
         if (investigatePos != null && s.getMode() != Mode.HOLD && s.getMode() != Mode.AMBUSH) {
             investigateTick(smart);
             return;
@@ -303,7 +316,10 @@ public final class SoldierBrain {
         }
         // grenades
         for (GrenadeEntity g : level.getEntitiesOfClass(GrenadeEntity.class, s.getBoundingBox().inflate(7))) {
-            if (g.getOwnerTeam() != s.getTeamId() || g.distanceTo(s) < 4) {
+            // a friendly grenade only matters once it has landed next to us; one still in flight (our own, just
+            // thrown, passes within 4 blocks of us) used to make the thrower run from it every time
+            boolean friendlyLanded = g.getDeltaMovement().lengthSqr() < 0.0225 && g.distanceTo(s) < 4;
+            if (g.getOwnerTeam() != s.getTeamId() || friendlyLanded) {
                 if (s.getRandom().nextFloat() < 0.35f + smart * 0.65f) {
                     evadeTicks = 25;
                     evadeFrom = g.position();
@@ -539,6 +555,7 @@ public final class SoldierBrain {
                 && s.level().getGameTime() - c.lastSeenTick < 100 + 200 * smart;
         if (!canSee && !suppressive) {
             w.releaseTrigger(s);
+            w.setAiming(s, false);   // was left aiming (slow walk, ADS pose) after losing sight of the target
             s.setAimingSynced(false);
             return;
         }
@@ -575,15 +592,17 @@ public final class SoldierBrain {
                 investigatePos = null;
             }
         } else {
-            s.getNavigation().stop();
-            boolean crouch = smart > 0.4f && dist > 20 && !s.weapon().isReloading(s);
+            // the navigation used to be stopped here every tick, which cancelled every strafe one tick after it began
+            if (sidestepTicks > 0) sidestepTicks--;
+            else s.getNavigation().stop();
+            boolean crouch = smart > 0.4f && dist > 20 && !s.weapon().isReloading(s) && sidestepTicks == 0;
             s.setCrouching(crouch);
             // smart riflemen strafe a little so they aren't a static target
             if (smart > 0.55f && strafeCooldown == 0 && dist < 40 && !crouch) {
                 strafeCooldown = 40 + s.getRandom().nextInt(60);
                 Vec3 to = c.entity.position().subtract(s.position()).normalize();
                 Vec3 side = new Vec3(-to.z, 0, to.x).scale(s.getRandom().nextBoolean() ? 2.5 : -2.5);
-                moveTo(s.position().add(side), 0.9);
+                sidestep(s.position().add(side), 0.9);
             }
         }
     }
@@ -605,7 +624,7 @@ public final class SoldierBrain {
             if (strafeCooldown == 0) {
                 strafeCooldown = 30;
                 Vec3 to = aim.subtract(s.position()).normalize();
-                moveTo(s.position().add(new Vec3(-to.z, 0, to.x).scale(2)), 1.0);
+                sidestep(s.position().add(new Vec3(-to.z, 0, to.x).scale(2)), 1.0);
             }
             return;
         }
@@ -1169,19 +1188,44 @@ public final class SoldierBrain {
         return state;
     }
 
+    /**
+     * Path to {@code pos}. Repaths at most every 10 ticks for the same goal, but at once when the goal moves by more
+     * than 2 blocks (it used to keep walking the old path for up to half a second after a new decision). When the
+     * spot itself can't be reached (on a roof, inside a block, mid-air) it goes to the ground below it instead of
+     * hopping on the spot forever, which is what a failed path used to cause.
+     */
     private void moveTo(Vec3 pos, double speed) {
-        if (repath-- > 0 && !s.getNavigation().isDone()) return;
+        var nav = s.getNavigation();
+        boolean newGoal = moveGoal == null || moveGoal.distanceToSqr(pos) > 4;
+        if (!newGoal && repath-- > 0 && !nav.isDone()) return;
         repath = 10;
-        boolean ok = s.getNavigation().moveTo(pos.x, pos.y, pos.z, speed);
+        moveGoal = pos;
+        net.minecraft.world.level.pathfinder.Path path = nav.createPath(BlockPos.containing(pos), 1);
+        if (path == null || !path.canReach()) {
+            int x = Mth.floor(pos.x), z = Mth.floor(pos.z);
+            int y = s.level().getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z);
+            net.minecraft.world.level.pathfinder.Path ground = nav.createPath(new BlockPos(x, y, z), 2);
+            if (ground != null && (path == null || ground.canReach())) path = ground;
+        }
+        boolean ok = path != null && nav.moveTo(path, speed);
         s.setRunning(ok && speed >= 1.3);
-        // stuck detection
-        if (s.position().distanceToSqr(lastPos) < 0.01) stuckTicks += 10;
+        // stuck on the path (fence corner, half slab, door): hop, but only while actually trying to get somewhere
+        boolean far = s.position().distanceToSqr(pos) > 4;
+        if (ok && far && s.position().distanceToSqr(lastPos) < 0.01) stuckTicks += 10;
         else stuckTicks = 0;
         lastPos = s.position();
-        if ((!ok || stuckTicks > 60) && s.onGround()) {
+        if (stuckTicks > 40 && s.onGround()) {
             stuckTicks = 0;
             s.getJumpControl().jump();
         }
+    }
+
+    /** A short move that the per-tick combat logic must not cancel (strafe, clearing a friendly's line of fire). */
+    private void sidestep(Vec3 pos, double speed) {
+        moveGoal = null;
+        repath = 0;
+        moveTo(pos, speed);
+        sidestepTicks = 20;
     }
 
     private void lookAt(Vec3 p) {

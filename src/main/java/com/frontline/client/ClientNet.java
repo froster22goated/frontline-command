@@ -19,4 +19,8 @@ public final class ClientNet {
     public static void state(Net.State s) {
         CommanderClient.onState(s);
     }
+
+    public static void loadoutData(Net.LoadoutData d) {
+        com.frontline.client.gui.CommanderScreen.onLoadoutData(d);
+    }
 }

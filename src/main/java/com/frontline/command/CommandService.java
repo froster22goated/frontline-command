@@ -229,6 +229,17 @@ public final class CommandService {
                     e.discard();
                 }
             }
+            case "get_loadout" -> {
+                SoldierEntity first = null;
+                for (Entity e : units) {
+                    if (e instanceof SoldierEntity s) first = s;
+                    else for (Entity c : e.getPassengers()) if (first == null && c instanceof SoldierEntity s) first = s;
+                    if (first != null) break;
+                }
+                if (first == null) return;
+                PacketDistributor.sendToPlayer(p, new Net.LoadoutData(first.getId(), cmd.getString("purpose"),
+                        configOf(first).toTag(level.registryAccess())));
+            }
             case "edit" -> {
                 UnitLoadout l = UnitLoadout.fromTag(cmd.getCompound("loadout"), level.registryAccess());
                 forSoldiers(units, s -> {
@@ -246,6 +257,21 @@ public final class CommandService {
             }
             default -> {}
         }
+    }
+
+    /**
+     * A placed soldier's configuration, as a preset or edit would want it: what it wears and holds now, its AI
+     * settings, and its configured (not its remaining) magazines and grenades.
+     */
+    public static UnitLoadout configOf(SoldierEntity s) {
+        UnitLoadout l = s.snapshotLoadout();
+        l.spareMagazines = s.loadout().spareMagazines;
+        l.grenades = s.loadout().grenades;
+        l.mode = s.getMode().ordinal();
+        l.smartness = s.getSmartness();
+        l.team = s.getTeamId();
+        if (s.hasCustomName()) l.name = s.getCustomName().getString();
+        return l;
     }
 
     private static float facing(List<Entity> units, Vec3 pos, CompoundTag cmd) {

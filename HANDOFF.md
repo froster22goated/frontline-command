@@ -11,12 +11,12 @@ NeoForge 1.21.1 mod (`modid` `frontline`, package `com.frontline`) that adds a s
 ## Build on Windows
 1. Install a **JDK 21** if none is installed, e.g. `winget install EclipseAdoptium.Temurin.21.JDK`.
 2. `powershell -ExecutionPolicy Bypass -File .\fetch-libs.ps1` downloads the compile-time jars into `libs\` (about 134 MB).
-3. `.\gradlew.bat build`. Output: `build\libs\frontline-neoforge-1.21.1-0.1.0.jar`.
+3. `.\gradlew.bat build`. Output: `build\libs\frontline-neoforge-1.21.1-0.2.0.jar`.
 4. Copy the jar into the SK Launcher instance's `mods` folder, replacing the old one. Ask the user for the instance path.
 
 Game log to read after a test: `<instance>\logs\latest.log`. Crashes go to `<instance>\crash-reports\`.
 
-The user's pack (exact versions) includes:
+Since 0.2.0 the mod targets **TaCZ 1.2.0+**. The new SK Launcher instance `frontline-warfare` (`%APPDATA%\.sklauncher\instances\frontline-warfare`, NeoForge 21.1.268) holds the current pack; see "TaCZ 1.2.0 port" below. The older pack (exact versions) was:
 - TACZ 1.1.8-hotfix-r7, Superb Warfare 0.8.9.2-hotfix, Kotlin for Forge 5.13.0
 - Fracture Point 3.0.0-PT1-fix, GeckoLib 4.9.6, Curios 9.6.1+1.21.1
 - Point Blank 2.2.0, Ragdollified 1.1.1, Presence Footsteps 1.12.0-beta.1
@@ -104,6 +104,38 @@ Result (fight test, about 7,350 frames of one soldier): largest frame-to-frame j
 Cause: `coverTick` only peeked from half cover (`peekable`: stand up and shoot over). Full cover had no way to shoot, so the soldier crouched there for up to 600 ticks while the enemy kept firing. Peeks also ran out after 1-4.
 Fix: from full cover, `CoverFinder.peekSpot` finds a spot 1-3 blocks to the side (a straight sidestep) from which a standing soldier sees the threat. The soldier steps out, fires, and steps back. With no such spot it leaves that cover after the minimum hold time (`coverSearchCooldown` 100 so it doesn't go straight back). Peeks refill (one every 80 ticks in cover). The soldier debug line (`/frontline debug`) now shows `cover=x,y,z full|half peeks=N`, plus `sidestep=x,y,z`, `standing` or `noPeekSpot`.
 Client test (`FL_FIGHT=true`): 3 vs 3 with AK-47s, 2-high walls beside blue and 1-high walls beside red. A blue soldier in full cover sidestepped out three times and fired 10 rounds from the sidestep spot, and red fired over half cover.
+
+## TaCZ 1.2.0 port, gear on corpses, AI fixes, presets (0.2.0, 2026-12-05)
+
+### TaCZ 1.2.0
+- `neoforge.mods.toml` requires TaCZ `[1.2.0,)`. `fetch-libs.ps1` downloads `tacz-neoforge-1.21.1-1.2.0-hotfix.jar`. The public API was source-compatible; the reflection target `PlayerAnimatorAssetManager.getAnimations(ResourceLocation, String)` still exists.
+- **Fracture Point 3.0.0-PT1-fix crashes with TaCZ 1.2.0**: its `GunHudOverlayMixin` injects into `handleInventoryAmmo`, which TaCZ 1.2.0 removed. The instance uses a locally patched copy, `fracturepoint-1.21.1-3.0.0-PT1-fix-taczfix.jar`, whose `fracturepoint.mixins.json` has `"defaultRequire": 0`, so injections with no target are skipped. Side effect: Fracture Point's "ammo in the chest rig counts for TaCZ" HUD link may not work. Replace it once Fracture Point ships a TaCZ 1.2.0 build.
+
+- **MCSP (SBW addon) is not in the pack**: its latest version, 1.0.8, targets Superb Warfare 0.8.8, and its `WireGuideMissileMixin` crashes mod loading on 0.8.9.2-hotfix (missing field `launcherVehicle`). The jar is set aside in the scratchpad `stage\removed`. AshVehicle 4.6-8.9 loads, but its `VehicleEntityMixin` (OBB hitboxes) is skipped with a warning.
+- Full-pack launch (2026-12-05): reaches the main menu in about 30 s. The only errors are cosmetic: two Point Blank GeckoLib animations, one missing AshVehicle item texture, and taczaddon's optional Sophisticated Backpacks hook.
+
+### Gear stays on dead soldiers
+- `compat/CuriosDeathRules` (registered only with Curios) sets `ALWAYS_KEEP` for every curio on a `SoldierEntity`.
+- `ServerEvents` has a LOWEST-priority `LivingDropsEvent` handler that clears and cancels a soldier's drops, so armour, guns and curios stay on the body that Ragdollified draws.
+- Test: red soldiers with iron helmet + Fracture Point mask killed, 0 item entities dropped.
+
+### AI fixes (`ai/SoldierBrain`)
+- Soldiers no longer flee a friendly grenade that is still in flight; they only dodge enemy grenades, or friendly ones that have landed within 4 blocks.
+- Cover search no longer reruns every tick after an armour threat (`state == COVER && cover != null` short-circuits `needsCover`).
+- `moveTo` repaths at once if the goal moved over 2 blocks, uses `createPath(pos, 1)` with a ground-level fallback when the path can't reach, and only does the stuck-jump after 40 ticks without progress on a valid path.
+- Strafing and stepping aside for a friendly in the line of fire use `sidestep()`, which holds the move for 20 ticks; before, `approach` stopped navigation the next tick so the step never happened.
+- A soldier that loses sight of its target lowers its gun (`setAiming(false)`) unless it is suppressing.
+- After a fight, ATTACK / FLANK units hold where they are instead of walking back to their spawn anchor.
+
+### Unit presets
+- `entity/PresetStore`: presets are NBT files in `config/frontline/presets` (server side for commands, client side for the GUI; both use the same folder in single player).
+- `client/gui/PresetScreen`: list of built-in and saved presets with a gear preview; Use, Save current unit (name box, second click to overwrite), Delete.
+- Commander Troops tab: "Unit: X ▼" opens the preset list. Vehicle tab: "Crew: X ▼". Orders tab: "Save unit as preset..." reads the selected soldier's loadout from the server (`get_loadout` action → `Net.LoadoutData` packet → `CommanderScreen.onLoadoutData`). `LoadoutScreen` has "Presets...".
+- Commands: `/frontline preset list | spawn <name> [count] [pos] | save <name> <soldier> | delete <name>`.
+
+### Testing
+- `$env:FL_FIGHT='true'; .\gradlew.bat runClientTest` runs the scripted fight (now also the death-gear and preset checks, ending at t=1380). The dev run uses `run\mods` for the optional mods (TaCZ 1.2.0, Superb Warfare, Fracture Point patched, Curios, GeckoLib, Ragdollified, player-animation-lib, Kotlin for Forge).
+- Last run: every soldier fired 170-190 shots, 0 drops on death, preset saved and 2 soldiers spawned from it, no errors in the log.
 
 ## Build notes
 - Gradle needs a JDK 21: `$env:JAVA_HOME = "$HOME\.gradle\jdks\jdk-21.0.13+9"` before `.\gradlew.bat build`.

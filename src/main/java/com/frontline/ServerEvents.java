@@ -16,6 +16,7 @@ import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.neoforge.event.RegisterCommandsEvent;
 import net.neoforged.neoforge.event.entity.living.LivingDeathEvent;
+import net.neoforged.neoforge.event.entity.living.LivingDropsEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 import net.neoforged.neoforge.event.tick.EntityTickEvent;
 import net.neoforged.neoforge.event.tick.ServerTickEvent;
@@ -45,6 +46,18 @@ public final class ServerEvents {
     public static void onDeath(LivingDeathEvent e) {
         if (e.getEntity() instanceof ServerPlayer p && Possession.isPossessing(p)) {
             if (Possession.onPlayerDeath(p, e.getSource())) e.setCanceled(true);
+        }
+    }
+
+    /**
+     * A dead soldier keeps its whole kit on the body: nothing is dropped as loot (armour, gun, curios, or items other
+     * mods add to the drops). The gear stays on the entity, so the Ragdollified corpse is drawn wearing it.
+     */
+    @SubscribeEvent(priority = EventPriority.LOWEST)
+    public static void onDrops(LivingDropsEvent e) {
+        if (e.getEntity() instanceof com.frontline.entity.SoldierEntity) {
+            e.getDrops().clear();
+            e.setCanceled(true);
         }
     }
 
