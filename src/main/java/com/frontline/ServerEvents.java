@@ -42,6 +42,29 @@ public final class ServerEvents {
         }
     }
 
+    @SubscribeEvent
+    public static void onJoin(net.neoforged.neoforge.event.entity.EntityJoinLevelEvent e) {
+        if (e.getLevel() instanceof net.minecraft.server.level.ServerLevel sl) com.frontline.ai.UnitIndex.onJoin(sl, e.getEntity());
+    }
+
+    @SubscribeEvent
+    public static void onLeave(net.neoforged.neoforge.event.entity.EntityLeaveLevelEvent e) {
+        if (e.getLevel() instanceof net.minecraft.server.level.ServerLevel sl) com.frontline.ai.UnitIndex.onLeave(sl, e.getEntity());
+    }
+
+    @SubscribeEvent
+    public static void onServerStopped(net.neoforged.neoforge.event.server.ServerStoppedEvent e) {
+        com.frontline.ai.UnitIndex.clear();
+        com.frontline.sim.BattleSim.clearCache();
+    }
+
+    /** Mass battle records: fought out, moved, swapped with real units (see BattleSim). */
+    @SubscribeEvent
+    public static void onLevelTick(net.neoforged.neoforge.event.tick.LevelTickEvent.Post e) {
+        if (e.getLevel() instanceof net.minecraft.server.level.ServerLevel sl && sl.tickRateManager().runsNormally())
+            com.frontline.sim.BattleSim.get(sl).tick(sl);
+    }
+
     @SubscribeEvent(priority = EventPriority.HIGHEST)
     public static void onDeath(LivingDeathEvent e) {
         if (e.getEntity() instanceof ServerPlayer p && Possession.isPossessing(p)) {

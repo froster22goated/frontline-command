@@ -47,6 +47,9 @@ public class CommanderScreen extends Screen {
     static int presetIndex;
     static UnitLoadout infantry;
     static int count = 4;
+    /** Mass battle army sizes (0 = off: a normal squad / one vehicle). */
+    static final int[] ARMY_SIZES = {0, 50, 100, 250, 500, 1000, 2500, 5000, 10000, 25000};
+    static int army = 0;
     static int formation;
     static boolean spawnTool = true;
     static VehicleCatalog.Entry vehicle;
@@ -95,7 +98,7 @@ public class CommanderScreen extends Screen {
         if (presets == null) presets = Presets.all();
         if (infantry == null) infantry = presets.get(0).copy(registry());
         if (crewLoadout == null) crewLoadout = presets.get(0).copy(registry());
-        if (!CommanderClient.selected.isEmpty() && tab != Tab.ORDERS && !spawnTool) tab = Tab.ORDERS;
+        if (CommanderClient.hasSelection() && tab != Tab.ORDERS && !spawnTool) tab = Tab.ORDERS;
         // ---- top bar
         int x = 4;
         addRenderableWidget(Widgets.dynamic(x, 2, 54, 18, () -> CommanderClient.paused ? "▶ Play" : "⏸ Pause", () ->
@@ -177,7 +180,19 @@ public class CommanderScreen extends Screen {
         y += 18;
         addRenderableWidget(Widgets.dynamic(x, y, w, 18, () -> "Formation: " + FORMATIONS[formation], () -> formation = (formation + 1) % FORMATIONS.length));
         y += 20;
+        armyButton(x, y, w);
+        y += 20;
         spawnToolButton(x, y, w);
+    }
+
+    /** Army size: places that many copies as a mass battle army (lightweight far away, real up close). Shift = back. */
+    private void armyButton(int x, int y, int w) {
+        net.minecraft.client.gui.components.Button b = Widgets.dynamic(x, y, w, 18, () -> army == 0 ? "Army: OFF" : "§6Army: " + ARMY_SIZES[army] + " units",
+                () -> army = Math.floorMod(army + (hasShiftDown() ? -1 : 1), ARMY_SIZES.length));
+        b.setTooltip(net.minecraft.client.gui.components.Tooltip.create(Component.literal(
+                "Mass battle: place this many copies in a block formation. Units far from you are simulated as lightweight "
+                        + "records and drawn as shapes; they turn into real units as you get close. Shift-click to go back.")));
+        addRenderableWidget(b);
     }
 
     private void spawnToolButton(int x, int y, int w) {
@@ -241,6 +256,10 @@ public class CommanderScreen extends Screen {
         y += 20;
         addRenderableWidget(new Widgets.Slider(x, y, w, 16, "Crew smartness", 0, 100, 1, vehicleSmart, Widgets::pct, false, v -> vehicleSmart = (int) v));
         y += 18;
+        if (!air) {
+            armyButton(x, y, w);
+            y += 20;
+        }
         if (air) {
             addRenderableWidget(new Widgets.Slider(x, y, w, 16, "Cruise alt.", 10, 100, 1, cruise, Widgets::i, false, v -> cruise = (int) v));
             y += 18;
@@ -294,7 +313,7 @@ public class CommanderScreen extends Screen {
             CompoundTag t = new CompoundTag();
             t.putBoolean("withCrew", true);
             CommanderClient.command("delete", t);
-            CommanderClient.selected.clear();
+            CommanderClient.clearSelection();
         }));
         y += 18;
         addRenderableWidget(new Widgets.Slider(x, y, w, 16, "Smartness", 0, 100, 5, 60, Widgets::pct, true, v -> {
@@ -521,7 +540,7 @@ public class CommanderScreen extends Screen {
                             && CommanderClient.project(e.position()) != null) CommanderClient.selected.add(e.getId());
                 }
             } else {
-                CommanderClient.selected.clear();
+                CommanderClient.clearSelection();
                 CommanderClient.selected.add(id);
             }
             if (tab != Tab.ORDERS) {
@@ -530,7 +549,7 @@ public class CommanderScreen extends Screen {
                 rebuildWidgets();
             }
         } else if (!hasShiftDown()) {
-            CommanderClient.selected.clear();
+            CommanderClient.clearSelection();
         }
     }
 
@@ -543,9 +562,20 @@ public class CommanderScreen extends Screen {
             inBox.add(e.getId());
             if (CommanderClient.clientTeam(e) == CommanderClient.team) mine.add(e.getId());
         }
-        if (!hasShiftDown()) CommanderClient.selected.clear();
-        CommanderClient.selected.addAll(mine.isEmpty() ? inBox : mine);
-        if (!CommanderClient.selected.isEmpty() && tab != Tab.ORDERS) {
+        // mass battle records drawn as shapes
+        it.unimi.dsi.fastutil.ints.IntArrayList farIn = new it.unimi.dsi.fastutil.ints.IntArrayList(), farMine = new it.unimi.dsi.fastutil.ints.IntArrayList();
+        for (com.frontline.client.SimClient.Proxy p : com.frontline.client.SimClient.proxies()) {
+            double[] w = com.frontline.client.SimClient.position(p);
+            double[] s = CommanderClient.project(new Vec3(w[0], w[1] + 1, w[2]));
+            if (s == null || s[0] < lx || s[0] > hx || s[1] < ly || s[1] > hy) continue;
+            farIn.add(p.id);
+            if (p.team == CommanderClient.team) farMine.add(p.id);
+        }
+        boolean anyMine = !mine.isEmpty() || !farMine.isEmpty();
+        if (!hasShiftDown()) CommanderClient.clearSelection();
+        CommanderClient.selected.addAll(anyMine ? mine : inBox);
+        com.frontline.client.SimClient.SELECTED.addAll(anyMine ? farMine : farIn);
+        if (CommanderClient.hasSelection() && tab != Tab.ORDERS) {
             tab = Tab.ORDERS;
             spawnTool = false;
             rebuildWidgets();
@@ -553,7 +583,7 @@ public class CommanderScreen extends Screen {
     }
 
     private void rightClick(double mx, double my) {
-        if (CommanderClient.selected.isEmpty()) return;
+        if (!CommanderClient.hasSelection()) return;
         CommanderClient.Pick pick = CommanderClient.pick(mx, my);
         int myTeam = selectionTeam();
         Entity t = pick.entity();
@@ -596,6 +626,8 @@ public class CommanderScreen extends Screen {
                 if (t >= 0) return t;
             }
         }
+        for (com.frontline.client.SimClient.Proxy p : com.frontline.client.SimClient.proxies())
+            if (com.frontline.client.SimClient.SELECTED.contains(p.id)) return p.team;
         return CommanderClient.team;
     }
 
@@ -623,6 +655,7 @@ public class CommanderScreen extends Screen {
             d.put("loadout", infantry.toTag(registry()));
             d.putInt("count", count);
             d.putString("formation", FORMATIONS[formation]);
+            d.putInt("army", ARMY_SIZES[army]);
             CommanderClient.send(new Net.Spawn(d));
             ping(at, UnitEnums.Team.byId(infantry.team).color | 0xFF000000);
             return;
@@ -660,6 +693,7 @@ public class CommanderScreen extends Screen {
         d.putInt("smartness", vehicleSmart);
         d.putDouble("cruise", cruise);
         d.putBoolean("airborne", airborne);
+        if (!jet && vehicle.kind() != SuperbCompat.Kind.HELICOPTER) d.putInt("army", ARMY_SIZES[army]);
         CommanderClient.send(new Net.Spawn(d));
         ping(at, UnitEnums.Team.byId(vehicleTeam).color | 0xFF000000);
         if (jet) {
@@ -712,8 +746,8 @@ public class CommanderScreen extends Screen {
                 } else if (spawnTool && tab != Tab.ORDERS) {
                     spawnTool = false;
                     rebuildWidgets();
-                } else if (!CommanderClient.selected.isEmpty()) {
-                    CommanderClient.selected.clear();
+                } else if (CommanderClient.hasSelection()) {
+                    CommanderClient.clearSelection();
                 } else {
                     exit();
                 }
@@ -723,7 +757,7 @@ public class CommanderScreen extends Screen {
                 CompoundTag t = new CompoundTag();
                 t.putBoolean("withCrew", true);
                 CommanderClient.command("delete", t);
-                CommanderClient.selected.clear();
+                CommanderClient.clearSelection();
                 return true;
             }
             case GLFW.GLFW_KEY_H -> {
@@ -978,17 +1012,18 @@ public class CommanderScreen extends Screen {
             } else if (tab == Tab.AIR && vehicle != null && vehicle.kind() == SuperbCompat.Kind.HELICOPTER) {
                 g.drawString(font, "Helicopter: click anywhere", x, hy, 0xFF9AA4AE);
             }
-        } else if (tab == Tab.ORDERS && CommanderClient.selected.isEmpty()) {
+        } else if (tab == Tab.ORDERS && !CommanderClient.hasSelection()) {
             g.drawString(font, "Select units first", x, height - 34, 0xFFE07070);
         }
     }
 
     private void drawSelectionPanel(GuiGraphics g) {
-        if (CommanderClient.selected.isEmpty()) return;
-        int n = CommanderClient.selected.size();
+        if (!CommanderClient.hasSelection()) return;
+        int n = CommanderClient.selectionCount();
         int x = 4, y = height - 58, w = Math.min(260, width - SIDE - 8);
         g.fill(x, y, x + w, height - 16, 0xB0101418);
-        g.drawString(font, n + " selected", x + 4, y + 4, 0xFFFFFFFF);
+        int far = com.frontline.client.SimClient.SELECTED.size();
+        g.drawString(font, n + " selected" + (far > 0 ? " (" + far + " far away, simulated)" : ""), x + 4, y + 4, 0xFFFFFFFF);
         int ix = x + 4, iy = y + 16;
         for (int id : CommanderClient.selected) {
             Entity e = minecraft.level.getEntity(id);

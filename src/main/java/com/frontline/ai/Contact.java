@@ -16,6 +16,8 @@ public final class Contact {
     /** Enemy fired in our direction recently. */
     public long lastShotAtUsTick = -10000;
     public double distance;
+    /** Game tick this contact was last looked at by perception (visible or not). */
+    public long perceivedTick = -10000;
 
     public Contact(Entity entity) {
         this.entity = entity;

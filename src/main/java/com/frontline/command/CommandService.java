@@ -119,6 +119,7 @@ public final class CommandService {
                 for (ServerLevel l : p.server.getAllLevels())
                     for (Entity e : l.getAllEntities())
                         if (e instanceof SoldierEntity s && (team < 0 || s.getTeamId() == team)) s.discard();
+                for (ServerLevel l : p.server.getAllLevels()) com.frontline.sim.BattleSim.get(l).clear(team);
             }
             default -> {}
         }
@@ -141,6 +142,9 @@ public final class CommandService {
             if (!units.isEmpty()) Possession.possess(p, units.get(0));
             return;
         }
+        // mass battle records the commander selected (drawn as shapes, not entities)
+        int[] vids = cmd.getIntArray("vids");
+        if (vids.length > 0) com.frontline.sim.BattleSim.get(level).command(p, vids, cmd);
         if (units.isEmpty()) return;
         Vec3 pos = cmd.contains("x") ? new Vec3(cmd.getDouble("x"), cmd.getDouble("y"), cmd.getDouble("z")) : null;
         boolean sprint = cmd.getBoolean("sprint");

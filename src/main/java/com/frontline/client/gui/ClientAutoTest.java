@@ -515,7 +515,140 @@ public final class ClientAutoTest {
         return null;
     }
 
+    // ------------------------------------------------------------------ battle benchmark
+    /**
+     * -Dfrontline.autotest.bench=soldiersPerSide,tanksPerSide,ticks: two armies face each other on the flat test world;
+     * every 100 ticks the server tick time (mean and worst), client FPS and the surviving units are logged.
+     */
+    private static final String BENCH = System.getProperty("frontline.autotest.bench", "");
+    private static long benchServerTicks0;
+    private static long benchWall0;
+
+    private static void benchStep(Minecraft mc) {
+        MinecraftServer srv = mc.getSingleplayerServer();
+        String[] a = BENCH.split(",");
+        int soldiers = Integer.parseInt(a[0].trim());
+        int tanks = a.length > 1 ? Integer.parseInt(a[1].trim()) : 0;
+        int ticks = a.length > 2 ? Integer.parseInt(a[2].trim()) : 1200;
+        if (t == 40) {
+            mc.options.hideGui = false;
+            server(mc, "time set 6000", "gamerule doDaylightCycle false", "weather clear", "kill @e[type=!player]",
+                    "gamemode spectator @p", "difficulty peaceful",
+                    a.length > 3 ? "tp @p -190 -20 -10 -90 22" : "tp @p 0.5 -10 -130 0 25");
+        }
+        if (t == 60) srv.execute(() -> {
+            ServerLevel level = srv.overworld();
+            String tank = null;
+            for (var e : VehicleCatalog.ground()) {
+                if (e.kind() == com.frontline.compat.SuperbCompat.Kind.TRACKED && e.mod().equals("superbwarfare")) {
+                    tank = e.id().toString();
+                    if (tank.contains("t_90") || tank.contains("type_99") || tank.contains("m1a2")) break;
+                }
+            }
+            long t0 = System.nanoTime();
+            int made = 0, madeTanks = 0;
+            if (a.length > 3 && a[3].trim().equals("army")) {
+                // mass battle: one prototype per side and kind, copied into records 300 blocks apart
+                var sim = com.frontline.sim.BattleSim.get(level);
+                for (int side = 0; side < 2; side++) {
+                    int dir = side == 0 ? -1 : 1;
+                    float yaw = side == 0 ? 0 : 180;
+                    UnitLoadout l = new UnitLoadout();
+                    l.name = side == 0 ? "blue" : "red";
+                    l.team = side;
+                    l.smartness = 60;
+                    l.mainHand = DefaultGear.rifle(level);
+                    l.mode = com.frontline.entity.UnitEnums.Mode.ATTACK.ordinal();
+                    Vec3 c = new Vec3(0.5, -60, dir * 150.5);
+                    SoldierEntity s = SpawnService.soldier(level, l, c, yaw, null);
+                    if (s != null) made += sim.spawnArmy(level, s, soldiers, c, yaw);
+                    if (tank != null && tanks > 0) {
+                        net.minecraft.nbt.CompoundTag data = new net.minecraft.nbt.CompoundTag();
+                        data.putString("vehicle", tank);
+                        data.putBoolean("crew", true);
+                        data.putInt("team", side);
+                        data.putInt("mode", com.frontline.entity.UnitEnums.Mode.ATTACK.ordinal());
+                        UnitLoadout crew = new UnitLoadout();
+                        crew.name = "Crew";
+                        crew.team = side;
+                        Vec3 tc = new Vec3(0.5, -60, dir * 260.5);
+                        Entity v = SpawnService.spawnVehicle(null, level, data, crew, tc, yaw);
+                        if (v != null) madeTanks += sim.spawnArmy(level, v, tanks, tc, yaw);
+                    }
+                }
+                log(String.format("bench army soldiers=%d tanks=%d (%s) in %.0f ms", made, madeTanks, tank, (System.nanoTime() - t0) / 1e6));
+                benchServerTicks0 = srv.getTickCount();
+                benchWall0 = System.nanoTime();
+                return;
+            }
+            for (int side = 0; side < 2; side++) {
+                int dir = side == 0 ? -1 : 1;
+                for (int i = 0; i < soldiers; i++) {
+                    UnitLoadout l = new UnitLoadout();
+                    l.name = (side == 0 ? "blue " : "red ") + i;
+                    l.team = side;
+                    l.smartness = 60;
+                    l.mainHand = DefaultGear.rifle(level);
+                    l.mode = com.frontline.entity.UnitEnums.Mode.ATTACK.ordinal();
+                    double x = -60 + (i % 40) * 3 + 0.5;
+                    double z = dir * (20 + (i / 40) * 3) + 0.5;
+                    SoldierEntity s = SpawnService.soldier(level, l, new Vec3(x, -60, z), side == 0 ? 0 : 180, null);
+                    if (s == null) continue;
+                    made++;
+                    s.setOrder(new com.frontline.command.Order(com.frontline.command.Order.Type.ATTACK_MOVE, new Vec3(x, -60, -dir * 60.5), null, Float.NaN, false));
+                }
+                for (int i = 0; tank != null && i < tanks; i++) {
+                    net.minecraft.nbt.CompoundTag data = new net.minecraft.nbt.CompoundTag();
+                    data.putString("vehicle", tank);
+                    data.putBoolean("crew", true);
+                    data.putInt("team", side);
+                    data.putInt("mode", com.frontline.entity.UnitEnums.Mode.ATTACK.ordinal());
+                    UnitLoadout crew = new UnitLoadout();
+                    crew.name = "Crew";
+                    crew.team = side;
+                    double x = -70 + (i % 15) * 10 + 0.5;
+                    double z = dir * (45 + (i / 15) * 12) + 0.5;
+                    Entity v = SpawnService.spawnVehicle(null, level, data, crew, new Vec3(x, -60, z), side == 0 ? 0 : 180);
+                    if (v == null) continue;
+                    madeTanks++;
+                    v.getData(com.frontline.registry.ModAttachments.VEHICLE_AI).order =
+                            new com.frontline.command.Order(com.frontline.command.Order.Type.ATTACK_MOVE, new Vec3(x, -60, -dir * 80.5), null, Float.NaN, false);
+                }
+            }
+            log(String.format("bench spawned soldiers=%d tanks=%d (%s) in %.0f ms", made, madeTanks, tank, (System.nanoTime() - t0) / 1e6));
+            benchServerTicks0 = srv.getTickCount();
+            benchWall0 = System.nanoTime();
+        });
+        if (t > 60 && t % 100 == 0 && t <= 100 + ticks) srv.execute(() -> {
+            long[] times = srv.getTickTimesNanos();
+            long sum = 0, max = 0;
+            for (long x : times) {
+                sum += x;
+                max = Math.max(max, x);
+            }
+            int sold = 0, veh = 0, real = 0;
+            for (Entity e : srv.overworld().getAllEntities()) {
+                if (e instanceof SoldierEntity) sold++;
+                else if (com.frontline.compat.SuperbCompat.isVehicle(e)) veh++;
+            }
+            double secs = (System.nanoTime() - benchWall0) / 1e9;
+            double tps = secs <= 0 ? 0 : (srv.getTickCount() - benchServerTicks0) / secs;
+            log(String.format("bench t=%d mspt=%.1f max=%.1f tps=%.1f fps=%d soldiers=%d vehicles=%d virtual=%d proxies=%d | %s",
+                    t, sum / (double) times.length / 1e6, max / 1e6, tps, mc.getFps(), sold, veh,
+                    com.frontline.sim.BattleSim.virtualCount(srv.overworld()), com.frontline.client.SimClient.count(),
+                    com.frontline.sim.BattleSim.get(srv.overworld()).status()));
+            benchServerTicks0 = srv.getTickCount();
+            benchWall0 = System.nanoTime();
+        });
+        if (t == 300 || t == 900 || t == 1300 || t == 100 + ticks) shot(mc, "bench_t" + t);
+        if (t == 120 + ticks) mc.stop();
+    }
+
     private static void step(Minecraft mc) {
+        if (!BENCH.isEmpty()) {
+            benchStep(mc);
+            return;
+        }
         if (ADDONS) {
             addonsStep(mc);
             return;

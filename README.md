@@ -127,11 +127,24 @@ In first person, your arms show the unit's uniform or armor sleeves. This works 
 | `status` | Battle overview. |
 | `debug <units>` | Print what each soldier's brain is doing. |
 | `vehicle info` | Vehicle AI state (+ `keys/mouse/calibrate…` for testing). |
-| `clear` | Remove soldiers. |
+| `clear` | Remove soldiers and mass battle units. |
+| `army <team> <count> soldiers [pos]` | Spawn a mass battle army of riflemen. |
+| `army <team> <count> vehicle <id> [pos]` | Spawn a mass battle army of a ground vehicle (tanks, cars), crewed. |
 | `preset list` | List saved unit presets. |
 | `preset spawn <name> [count] [pos]` | Spawn soldiers from a saved preset where you stand (or at `pos`). Quote names with spaces. |
 | `preset save <name> <soldier>` | Save a placed soldier's configuration as a preset. |
 | `preset delete <name>` | Delete a saved preset. |
+
+## Big battles and performance
+
+- **Mass battle armies:** set **Army** on the Troops or Ground tab (50 up to 25,000), or use `/frontline army`. Units far from you become lightweight records with a fast combat model and are drawn as simple team-coloured shapes with tracers. Within about 128 blocks they turn back into real soldiers and vehicles with the full AI. Records you box-select can be given move and attack orders like any other unit.
+- **Far units as shapes:** soldiers beyond 96 blocks and vehicles beyond 160 blocks are drawn as simple shapes instead of full models.
+- **Cheaper AI:** spatial index for spotting, per-tick budgets for pathfinding and line-of-sight, and a faster sight ray.
+- **Limits:** aircraft and boats always stay real units. The record combat model is an approximation of the real fight.
+- **Settings** in `config/frontline-common.toml`:
+  - `performance`: `pathsPerTick`, `sightRaysPerTick`
+  - `mass_battle`: `enabled`, `detailRange`, `maxDetailedUnits` (default 400), `swapsPerTick`
+  - `rendering`: `soldierDetailDistance`, `vehicleDetailDistance`
 
 ## Notes and limits
 

@@ -58,6 +58,22 @@ public final class SpawnService {
         }
         if (points.isEmpty()) return;
         float yaw = data.getFloat("yaw");
+        int army = data.getInt("army");
+        if (army > 1) {
+            // mass battle army: one real prototype, copied into lightweight records (BattleSim)
+            Entity proto = data.getString("kind").equals("vehicle")
+                    ? spawnVehicle(p, level, data, loadout, points.get(0), yaw)
+                    : soldier(level, loadout, points.get(0), yaw, p);
+            if (proto == null) return;
+            if (!com.frontline.sim.BattleSim.supports(proto)) {
+                CommandService.sync(p, "Armies work for soldiers and ground vehicles: placed one " + proto.getName().getString());
+                return;
+            }
+            String name = proto.getName().getString();
+            int n = com.frontline.sim.BattleSim.get(level).spawnArmy(level, proto, army, points.get(0), yaw);
+            CommandService.sync(p, "Army of " + n + "x " + name + " deployed");
+            return;
+        }
         if (data.getString("kind").equals("vehicle")) {
             spawnVehicle(p, level, data, loadout, points.get(0), yaw);
             return;

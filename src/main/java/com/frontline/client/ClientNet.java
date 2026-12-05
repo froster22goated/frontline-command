@@ -23,4 +23,8 @@ public final class ClientNet {
     public static void loadoutData(Net.LoadoutData d) {
         com.frontline.client.gui.CommanderScreen.onLoadoutData(d);
     }
+
+    public static void simSnapshot(Net.SimSnapshot s) {
+        SimClient.accept(s);
+    }
 }

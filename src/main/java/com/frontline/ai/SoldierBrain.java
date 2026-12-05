@@ -242,15 +242,25 @@ public final class SoldierBrain {
         boolean aircrew = ride != null && isVehicleEntity(ride)
                 && (SuperbCompat.kind(ride) == SuperbCompat.Kind.HELICOPTER || SuperbCompat.kind(ride) == SuperbCompat.Kind.JET);
         if (aircrew) range = Math.max(range, 192);
-        AABB box = s.getBoundingBox().inflate(range, aircrew ? range : Math.min(range, 64), range);
-        List<Entity> seen = level.getEntities(s, box, e -> Teams.isHostile(s, e));
+        double vRange = aircrew ? range : Math.min(range, 64);
+        // the nearest few enemies only (crew inside a vehicle are left out: the vehicle itself is the contact)
+        List<UnitIndex.Hit> seen = UnitIndex.of(level).nearest(s.getX(), s.getY(), s.getZ(), range + 1, vRange + 1, MAX_CANDIDATES, false,
+                UnitIndex.enemiesOf(s.getTeamId(), s.loadout().engageMonsters), e -> Teams.isHostile(s, e));
+        if (primary != null) {
+            // the current target is looked at first, so it always gets a line-of-sight check
+            for (int i = 1; i < seen.size(); i++) {
+                if (seen.get(i).entity() == primary.entity) {
+                    seen = new ArrayList<>(seen);
+                    seen.add(0, seen.remove(i));
+                    break;
+                }
+            }
+        }
+        int rays = 3 + (int) (5 * smart);
         Vec3 eye = s.getEyePosition();
         Vec3 look = Vec3.directionFromRotation(0, s.getYHeadRot());
-        for (Entity e : seen) {
-            if (e.getVehicle() != null && Mods.SUPERB_WARFARE && SuperbCompat.isVehicle(e.getVehicle())) {
-                // crew inside a vehicle: we notice the vehicle, the vehicle entity itself is the contact
-                continue;
-            }
+        for (UnitIndex.Hit hit : seen) {
+            Entity e = hit.entity();
             Vec3 center = e.getBoundingBox().getCenter();
             Vec3 to = center.subtract(eye);
             double dist = to.length();
@@ -268,12 +278,31 @@ public final class SoldierBrain {
             boolean firing = firedRecently(e);
             if (firing) effective = Math.max(effective, range * fovFactor * 0.9);
             Contact c = contacts.get(e.getUUID());
-            boolean visible = dist <= effective && hasLos(level, eye, e);
+            boolean visible = false;
+            if (dist <= effective) {
+                if (rays > 0 && AiBudget.tryRay(level)) {
+                    rays--;
+                    visible = hasLos(level, eye, e);
+                } else {
+                    // out of sight checks for now: keep what we knew about it
+                    if (c != null) {
+                        c.perceivedTick = now;
+                        c.distance = dist;
+                        if (c.visible) {
+                            c.lastSeenTick = now;
+                            c.lastKnownPos = e.position();
+                        }
+                    }
+                    continue;
+                }
+            }
+            if (c != null) c.perceivedTick = now;
             if (visible) {
                 if (c == null) {
                     c = new Contact(e);
                     contacts.put(e.getUUID(), c);
                 }
+                c.perceivedTick = now;
                 boolean wasDetected = c.detected();
                 c.visible = true;
                 c.lastSeenTick = now;
@@ -306,7 +335,7 @@ public final class SoldierBrain {
             if (!visible && dist < 48 && emitsLight(e) && fovFactor > 0) {
                 Vec3 theirLook = e.getLookAngle();
                 Vec3 toUs = eye.subtract(e.getEyePosition()).normalize();
-                if (theirLook.dot(toUs) > 0.97 && hasLos(level, eye, e)) {
+                if (theirLook.dot(toUs) > 0.97 && AiBudget.tryRay(level) && hasLos(level, eye, e)) {
                     Contact lc = contacts.computeIfAbsent(e.getUUID(), k -> new Contact(e));
                     lc.lastKnownPos = e.position();
                     lc.awareness = Math.min(2f, lc.awareness + 0.6f);
@@ -315,7 +344,8 @@ public final class SoldierBrain {
             }
         }
         // grenades
-        for (GrenadeEntity g : level.getEntitiesOfClass(GrenadeEntity.class, s.getBoundingBox().inflate(7))) {
+        for (GrenadeEntity g : UnitIndex.of(level).grenades()) {
+            if (g.isRemoved() || g.distanceToSqr(s) > 64) continue;
             // a friendly grenade only matters once it has landed next to us; one still in flight (our own, just
             // thrown, passes within 4 blocks of us) used to make the thrower run from it every time
             boolean friendlyLanded = g.getDeltaMovement().lengthSqr() < 0.0225 && g.distanceTo(s) < 4;
@@ -336,7 +366,11 @@ public final class SoldierBrain {
                     || (now - Math.max(c.lastSeenTick, c.lastHeardTick) > memory && c != forcedTarget())) {
                 if (c == primary) primary = null;
                 it.remove();
-            } else if (!c.visible && c.awareness < 1f) {
+                continue;
+            }
+            // out of range, or no longer among the nearest enemies: not in view any more
+            if (c.visible && c.perceivedTick != now) c.visible = false;
+            if (!c.visible && c.awareness < 1f) {
                 c.awareness = Math.max(0, c.awareness - 0.02f);
             }
         }
@@ -416,11 +450,17 @@ public final class SoldierBrain {
         float smart = s.smart();
         if (smart < 0.2f) return;
         double radius = 16 + 40 * smart;
-        for (SoldierEntity ally : s.level().getEntitiesOfClass(SoldierEntity.class, s.getBoundingBox().inflate(radius),
-                o -> o != s && o.getTeamId() == s.getTeamId())) {
-            ally.brain().shareContact(c.entity, c.lastKnownPos);
+        if (!(s.level() instanceof ServerLevel level)) return;
+        // the nearest few allies hear the call; in a big army it used to reach hundreds of soldiers per sighting
+        for (UnitIndex.Hit h : UnitIndex.of(level).nearest(s.getX(), s.getY(), s.getZ(), radius, radius, CALLOUT_LISTENERS, true,
+                UnitIndex.side(s.getTeamId()), o -> o != s && o instanceof SoldierEntity)) {
+            ((SoldierEntity) h.entity()).brain().shareContact(c.entity, c.lastKnownPos);
         }
     }
+
+    /** Nearest enemies one look considers, and allies one call-out reaches. */
+    private static final int MAX_CANDIDATES = 24;
+    private static final int CALLOUT_LISTENERS = 12;
 
     private void choosePrimary(float smart) {
         Contact forced = forcedTarget();
@@ -1198,10 +1238,18 @@ public final class SoldierBrain {
         var nav = s.getNavigation();
         boolean newGoal = moveGoal == null || moveGoal.distanceToSqr(pos) > 4;
         if (!newGoal && repath-- > 0 && !nav.isDone()) return;
+        // path budget spent this tick: keep walking the current path, try again next tick
+        if (!AiBudget.tryPath(s.level())) {
+            repath = 0;
+            return;
+        }
         repath = 10;
         moveGoal = pos;
         net.minecraft.world.level.pathfinder.Path path = nav.createPath(BlockPos.containing(pos), 1);
-        if (path == null || !path.canReach()) {
+        // a far goal always gives a partial path (canReach false): that's fine, only look for the ground under a near
+        // goal that can't be stood on (this second search used to run for every long move)
+        boolean nearGoal = s.position().distanceToSqr(pos) < 32 * 32;
+        if (path == null || (!path.canReach() && nearGoal)) {
             int x = Mth.floor(pos.x), z = Mth.floor(pos.z);
             int y = s.level().getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z);
             net.minecraft.world.level.pathfinder.Path ground = nav.createPath(new BlockPos(x, y, z), 2);
@@ -1257,16 +1305,31 @@ public final class SoldierBrain {
         return false;
     }
 
+    private long friendlyCheckTick = Long.MIN_VALUE;
+    private boolean friendlyCheck;
+
+    /** An ally between us and the aim point? Re-checked every 3 ticks (it was every shot). */
     private boolean friendlyInLine(Vec3 aim) {
+        if (!(s.level() instanceof ServerLevel level)) return false;
+        long now = level.getGameTime();
+        if (now - friendlyCheckTick < 3) return friendlyCheck;
+        friendlyCheckTick = now;
+        friendlyCheck = false;
         Vec3 eye = s.getEyePosition();
         Vec3 dir = aim.subtract(eye);
         double len = dir.length();
         if (len < 1) return false;
-        AABB box = new AABB(eye, aim).inflate(1);
-        for (Entity e : s.level().getEntities(s, box, e -> e.isAlliedTo(s) && e != s.getVehicle())) {
-            if (distanceToRay(e.getBoundingBox().getCenter(), eye, dir) < 0.75 && e.distanceTo(s) < len) return true;
+        Vec3 mid = eye.add(aim).scale(0.5);
+        Entity ride = s.getVehicle();
+        for (UnitIndex.Hit h : UnitIndex.of(level).nearest(mid.x, mid.y, mid.z, len / 2 + 2, len / 2 + 4, 64, false,
+                UnitIndex.side(s.getTeamId()), e -> e != s && e != ride)) {
+            Entity e = h.entity();
+            if (distanceToRay(e.getBoundingBox().getCenter(), eye, dir) < 0.75 && e.distanceTo(s) < len) {
+                friendlyCheck = true;
+                break;
+            }
         }
-        return false;
+        return friendlyCheck;
     }
 
     /** Vehicles small arms can't hurt: tanks/tracked APCs, and jets (too fast to bother). Helicopters and trucks are fair game. */
@@ -1287,7 +1350,7 @@ public final class SoldierBrain {
     }
 
     static boolean emitsLight(Entity e) {
-        if (e instanceof SoldierEntity o) return o.weapon().emitsLight(o) || isLightItem(o.getOffhandItem());
+        if (e instanceof SoldierEntity o) return o.emitsLightCached();
         if (e instanceof LivingEntity le) {
             ItemStack main = le.getMainHandItem();
             if (isLightItem(main) || isLightItem(le.getOffhandItem())) return true;
@@ -1296,7 +1359,7 @@ public final class SoldierBrain {
         return false;
     }
 
-    private static boolean isLightItem(ItemStack stack) {
+    public static boolean isLightItem(ItemStack stack) {
         if (stack.getItem() instanceof BlockItem bi) {
             Block b = bi.getBlock();
             return b.defaultBlockState().getLightEmission() >= 10;
@@ -1308,7 +1371,7 @@ public final class SoldierBrain {
     /** 0.2 (pitch dark) .. 1.0 (daylight); light sources and muzzle flashes make the target visible anyway. */
     private float lightFactor(ServerLevel level, Entity e) {
         if (emitsLight(e) || firedRecently(e) || e.isOnFire() || e.isCurrentlyGlowing()) return 1.25f;
-        int light = level.getMaxLocalRawBrightness(BlockPos.containing(e.getEyePosition()));
+        int light = LightProbe.brightness(level, BlockPos.containing(e.getEyePosition()));
         float f = 0.2f + 0.8f * (light / 15f);
         if (s.hasEffect(net.minecraft.world.effect.MobEffects.NIGHT_VISION)) f = Math.max(f, 0.9f);
         return f;
@@ -1320,10 +1383,10 @@ public final class SoldierBrain {
             Player p = s.level().getPlayerByUUID(s.getCommander());
             if (p != null && !Teams.isCommanding(p)) return p;
         }
-        List<SoldierEntity> squad = new ArrayList<>(s.level().getEntitiesOfClass(SoldierEntity.class, s.getBoundingBox().inflate(48),
-                o -> o != s && o.getTeamId() == s.getTeamId() && o.getMode() != Mode.FOLLOW));
-        squad.sort((a, b) -> Float.compare(a.distanceTo(s), b.distanceTo(s)));
-        return squad.isEmpty() ? null : squad.get(0);
+        if (!(s.level() instanceof ServerLevel level)) return null;
+        List<UnitIndex.Hit> near = UnitIndex.of(level).nearest(s.getX(), s.getY(), s.getZ(), 48, 48, 1, false, UnitIndex.side(s.getTeamId()),
+                o -> o != s && o instanceof SoldierEntity so && so.getMode() != Mode.FOLLOW);
+        return near.isEmpty() ? null : near.get(0).entity();
     }
 
     @Nullable
@@ -1339,7 +1402,7 @@ public final class SoldierBrain {
             BlockPos bp = BlockPos.containing(p);
             int y = s.level().getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, bp.getX(), bp.getZ());
             Vec3 ground = new Vec3(p.x, y, p.z);
-            if (Math.abs(y - target.y) < 12 && s.getNavigation().createPath(BlockPos.containing(ground), 1) != null) return ground;
+            if (Math.abs(y - target.y) < 12 && AiBudget.tryPath(s.level()) && s.getNavigation().createPath(BlockPos.containing(ground), 1) != null) return ground;
             side = -side;
         }
         return null;

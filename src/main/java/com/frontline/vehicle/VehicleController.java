@@ -49,6 +49,9 @@ public final class VehicleController {
     // jet phases
     static final int J_PARKED = 0, J_ROLL = 1, J_CLIMB = 2, J_CRUISE = 3, J_ATTACK = 4, J_EGRESS = 5, J_APPROACH = 6, J_LANDED = 7;
 
+    /** Fill {@link VehicleAiData#debug} (formatting it every tick for every aircraft costs real time); set by "vehicle info". */
+    public static boolean debug;
+
     private VehicleController() {}
 
     public static void tick(Entity v, VehicleAiData d) {
@@ -191,10 +194,7 @@ public final class VehicleController {
                 if (!level.getFluidState(BlockPos.containing(ground).below()).isEmpty()) continue;
                 double cost = horiz(v.position(), ground);
                 if (cost >= best) continue;
-                var hit = level.clip(new net.minecraft.world.level.ClipContext(ground.add(0, 2.5, 0), aim,
-                        net.minecraft.world.level.ClipContext.Block.COLLIDER, net.minecraft.world.level.ClipContext.Fluid.NONE,
-                        net.minecraft.world.phys.shapes.CollisionContext.empty()));
-                if (hit.getType() != net.minecraft.world.phys.HitResult.Type.MISS) continue;
+                if (com.frontline.ai.FastRay.blocked(level, ground.add(0, 2.5, 0), aim)) continue;
                 best = cost;
                 d.losSpot = ground;
             }
@@ -246,8 +246,12 @@ public final class VehicleController {
         }
         // path planning with the driver's pathfinder (gives routes around buildings and water)
         if (d.path == null || d.path.isDone() || --d.repathTicks <= 0) {
-            d.repathTicks = 60;
-            d.path = driver.getNavigation().createPath(BlockPos.containing(goal), 3);
+            if (com.frontline.ai.AiBudget.tryPath(level)) {
+                d.repathTicks = 60;
+                d.path = driver.getNavigation().createPath(BlockPos.containing(goal), 3);
+            } else {
+                d.repathTicks = 1;   // path budget spent this tick: keep the old path (or head straight for the goal)
+            }
         }
         Vec3 waypoint = goal;
         if (d.path != null) {
@@ -409,7 +413,7 @@ public final class VehicleController {
                 gunPitch = -Math.toDegrees(Math.atan2(gun[1].y, gun[1].horizontalDistance()));
                 gunYaw = (float) (Mth.atan2(-gun[1].x, gun[1].z) * Mth.RAD_TO_DEG);
                 double aimErr = Math.toDegrees(Math.acos(Mth.clamp(gun[1].dot(need.normalize()), -1, 1)));
-                d.debug = String.format("aimErr=%.1f needP=%.1f gunP=%.1f yawE=%.1f ", aimErr, needPitch, gunPitch, Mth.wrapDegrees(needYaw - gunYaw));
+                if (debug) d.debug = String.format("aimErr=%.1f needP=%.1f gunP=%.1f yawE=%.1f ", aimErr, needPitch, gunPitch, Mth.wrapDegrees(needYaw - gunYaw));
                 // Superb's own trigger wants < 4 deg; a pilot on a gun run walks the rounds in a little earlier
                 if (aimErr >= 4 && aimErr < 7 && need.length() < 90 && pilot.getFireDiscipline() != com.frontline.entity.UnitEnums.FireDiscipline.HOLD_FIRE)
                     SuperbCompat.fireSeat(v, pilot, target.entity);
@@ -423,7 +427,7 @@ public final class VehicleController {
                 ? Mth.clamp((desiredPitch - v.getXRot()) / 2.5, -8, 8) * PITCH_SIGN
                 : Mth.clamp((desiredPitch - v.getXRot()) / 4.0, -4, 4) * PITCH_SIGN;
         SuperbCompat.setHover(v, strafeAim == null && (goal == null || attacking || dist < 20));
-        if (strafeAim == null) d.debug = String.format("yawErr=%.0f flare=%s want=%.2f fwd=%.2f h=%.2f dPitch=%.1f mx=%.2f my=%.2f dist=%.0f", yawErr, flare, wantSpeed, fwdSpeed, hSpeed, desiredPitch, mouseX, mouseY, dist);
+        if (strafeAim == null && debug) d.debug = String.format("yawErr=%.0f flare=%s want=%.2f fwd=%.2f h=%.2f dPitch=%.1f mx=%.2f my=%.2f dist=%.0f", yawErr, flare, wantSpeed, fwdSpeed, hSpeed, desiredPitch, mouseX, mouseY, dist);
         SuperbCompat.mouse(v, mouseX, mouseY);
         SuperbCompat.drive(v, keys);
         if (landing && goal != null && horiz(pos, goal) < 6 && pos.y - ground < 1.5) {
@@ -636,7 +640,7 @@ public final class VehicleController {
         double mouseY = d.flightPhase == J_ATTACK
                 ? Mth.clamp((desiredPitch - v.getXRot()) / 2.5, -10, 10) * PITCH_SIGN
                 : Mth.clamp((desiredPitch - v.getXRot()) / 4.0, -6, 6) * PITCH_SIGN;
-        d.debug = String.format("dRoll=%.0f roll=%.0f dPitch=%.0f pitch=%.0f spd=%.2f agl=%.0f aimErr=%.1f fire=%d", desiredRoll, roll, desiredPitch, v.getXRot(), speed, agl, d.lastAimErr, d.lastFire);
+        if (debug) d.debug = String.format("dRoll=%.0f roll=%.0f dPitch=%.0f pitch=%.0f spd=%.2f agl=%.0f aimErr=%.1f fire=%d", desiredRoll, roll, desiredPitch, v.getXRot(), speed, agl, d.lastAimErr, d.lastFire);
         SuperbCompat.mouse(v, mouseX, mouseY);
         SuperbCompat.drive(v, keys);
     }

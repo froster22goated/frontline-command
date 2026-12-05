@@ -261,4 +261,20 @@ public final class SuperbCompat {
     public static float health(Entity vehicle) {
         return vehicle instanceof VehicleEntity v ? v.getHealth() / Math.max(1f, v.getMaxHealth()) : 1f;
     }
+
+    /** Hit points (not the 0..1 fraction). */
+    public static float healthPoints(Entity vehicle) {
+        return vehicle instanceof VehicleEntity v ? v.getHealth() : 0f;
+    }
+
+    public static float maxHealth(Entity vehicle) {
+        return vehicle instanceof VehicleEntity v ? v.getMaxHealth() : 1f;
+    }
+
+    public static void setHealth(Entity vehicle, float hp) {
+        try {
+            if (vehicle instanceof VehicleEntity v) v.setHealth(Math.min(hp, v.getMaxHealth()));
+        } catch (Throwable ignored) {
+        }
+    }
 }

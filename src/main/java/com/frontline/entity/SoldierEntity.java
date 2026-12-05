@@ -303,6 +303,21 @@ public class SoldierEntity extends PathfinderMob {
         lastFiredTick = tickCount;
     }
 
+    private int lightCheckTick = Integer.MIN_VALUE;
+    private boolean emitsLight;
+
+    /**
+     * Gun flashlight / laser or a light in the off hand. Other soldiers ask this for every look at us; reading TACZ
+     * attachment data each time was 15 % of the server tick in a big fight, so it is refreshed once a second.
+     */
+    public boolean emitsLightCached() {
+        if (tickCount - lightCheckTick >= 20 || tickCount < lightCheckTick) {
+            lightCheckTick = tickCount;
+            emitsLight = weapon().emitsLight(this) || com.frontline.ai.SoldierBrain.isLightItem(getOffhandItem());
+        }
+        return emitsLight;
+    }
+
     /** Muzzle flash / recently fired: visible in the dark for a moment. */
     public boolean firedRecently() {
         return tickCount - lastFiredTick < 12;
@@ -400,6 +415,17 @@ public class SoldierEntity extends PathfinderMob {
     public void aiStep() {
         super.aiStep();
         updateSwingTime();
+    }
+
+    /**
+     * Shoving apart from neighbours searches the entities around us every tick. Crew inside a vehicle never need it, and
+     * on foot every other tick is plenty (a dense formation of hundreds spent a lot of time here).
+     */
+    @Override
+    protected void pushEntities() {
+        if (isPassenger()) return;
+        if (!level().isClientSide && ((tickCount + getId()) & 1) != 0) return;
+        super.pushEntities();
     }
 
     @Override

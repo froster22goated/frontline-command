@@ -80,10 +80,14 @@ public final class FarSightClient {
      */
     public static Boolean shouldRender(Entity e, Frustum frustum, double camX, double camY, double camZ) {
         passed = null;
+        if (!FarSight.isBattle(e)) return null;
         int range = FarSight.range();
-        if (range <= 0 || !FarSight.isBattle(e)) return null;
         double dx = e.getX() - camX, dy = e.getY() - camY, dz = e.getZ() - camZ;
         double h2 = dx * dx + dz * dz;
+        if (range > 0 && h2 + dy * dy > (double) range * range) return false;
+        // far units: a shape instead of the model (BattleLodRenderer)
+        if (BattleLodRenderer.replace(e, frustum, camX, camY, camZ)) return false;
+        if (range <= 0) return null;
         double near = Math.max(0, (Minecraft.getInstance().options.getEffectiveRenderDistance() - 1) * 16);
         if (h2 < near * near && e.shouldRender(camX, camY, camZ)) return null;
         if (h2 + dy * dy > (double) range * range) return false;

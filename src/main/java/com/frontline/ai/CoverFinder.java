@@ -20,6 +20,7 @@ import java.util.UUID;
 public final class CoverFinder {
     /** Claimed cover spots so two soldiers don't pile into the same hole. */
     private static final Map<BlockPos, UUID> CLAIMS = new HashMap<>();
+    private static final Map<UUID, BlockPos> CLAIMED_BY = new HashMap<>();
 
     public record Cover(BlockPos pos, boolean full, boolean peekable) {}
 
@@ -64,6 +65,7 @@ public final class CoverFinder {
             }
         }
         if (best != null) {
+            if (!AiBudget.tryPath(level)) return null;   // try again on a later tick
             Path p = s.getNavigation().createPath(best.pos(), 0);
             if (p == null || !p.canReach()) return null;
             claim(best.pos(), s.getUUID());
@@ -99,7 +101,7 @@ public final class CoverFinder {
 
     /** Is the line between the threat's eyes and a point blocked by terrain? */
     public static boolean blocked(Level level, Vec3 from, Vec3 to, SoldierEntity s) {
-        return level.clip(new ClipContext(from, to, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, s)).getType() != HitResult.Type.MISS;
+        return FastRay.blocked(level, from, to);
     }
 
     @Nullable
@@ -122,11 +124,14 @@ public final class CoverFinder {
     }
 
     public static void claim(BlockPos p, UUID owner) {
-        CLAIMS.values().removeIf(owner::equals);
-        CLAIMS.put(p, owner);
+        release(owner);
+        UUID prev = CLAIMS.put(p, owner);
+        if (prev != null && !prev.equals(owner)) CLAIMED_BY.remove(prev);
+        CLAIMED_BY.put(owner, p);
     }
 
     public static void release(UUID owner) {
-        CLAIMS.values().removeIf(owner::equals);
+        BlockPos old = CLAIMED_BY.remove(owner);
+        if (old != null && owner.equals(CLAIMS.get(old))) CLAIMS.remove(old);
     }
 }

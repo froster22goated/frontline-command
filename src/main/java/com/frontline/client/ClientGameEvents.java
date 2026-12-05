@@ -22,6 +22,11 @@ public final class ClientGameEvents {
     }
 
     @SubscribeEvent
+    public static void loggingOut(net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent.LoggingOut e) {
+        SimClient.clear();
+    }
+
+    @SubscribeEvent
     public static void tickPost(ClientTickEvent.Post e) {
         SoldierAnimations.tick();
     }
@@ -37,6 +42,7 @@ public final class ClientGameEvents {
         if (e.getStage() == RenderLevelStageEvent.Stage.AFTER_SKY) {
             CommanderClient.captureMatrices(e.getModelViewMatrix(), e.getProjectionMatrix(), e.getCamera().getPosition());
         }
+        BattleLodRenderer.render(e);
     }
 
     /** Draw the chest armor / uniform sleeves over first-person arms (vanilla and TACZ viewmodels). */

@@ -31,6 +31,8 @@ neoForge {
             systemProperty 'frontline.autotest.anim', System.getenv('FL_ANIM') ?: 'false'
             systemProperty 'frontline.autotest.fight', System.getenv('FL_FIGHT') ?: 'false'
             systemProperty 'frontline.autotest.addons', System.getenv('FL_ADDONS') ?: 'false'
+            systemProperty 'frontline.autotest.bench', System.getenv('FL_BENCH') ?: ''
+            if (System.getenv('FL_JFR')) jvmArguments.add('-XX:StartFlightRecording=filename=' + System.getenv('FL_JFR') + ',settings=profile')
         }
         configureEach {
             systemProperty 'forge.logging.markers', 'REGISTRIES'

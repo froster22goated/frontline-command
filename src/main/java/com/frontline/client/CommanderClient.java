@@ -72,7 +72,21 @@ public final class CommanderClient {
         } else if (!active && was && mc.screen instanceof CommanderScreen) {
             mc.setScreen(null);
         }
-        if (!active) selected.clear();
+        if (!active) clearSelection();
+    }
+
+    /** Selected entities or mass battle records ({@link SimClient#SELECTED}). */
+    public static boolean hasSelection() {
+        return !selected.isEmpty() || !SimClient.SELECTED.isEmpty();
+    }
+
+    public static int selectionCount() {
+        return selected.size() + SimClient.SELECTED.size();
+    }
+
+    public static void clearSelection() {
+        selected.clear();
+        SimClient.SELECTED.clear();
     }
 
     /** Client tick: hotkeys outside of the commander screen. */
@@ -105,6 +119,7 @@ public final class CommanderClient {
         CompoundTag t = extra == null ? new CompoundTag() : extra.copy();
         t.putString("action", action);
         int[] ids = selected.stream().mapToInt(Integer::intValue).toArray();
+        if (!SimClient.SELECTED.isEmpty()) t.putIntArray("vids", SimClient.SELECTED.toIntArray());
         send(new Net.Command(ids, t));
     }
 

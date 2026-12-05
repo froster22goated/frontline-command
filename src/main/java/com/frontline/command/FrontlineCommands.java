@@ -145,6 +145,61 @@ public final class FrontlineCommands {
         return 1;
     }
 
+    /**
+     * Mass battle army: one unit is spawned as the prototype (a rifleman, or a crewed vehicle), then turned into
+     * {@code count} lightweight records in a block formation; the ones near a player become real units.
+     */
+    private static int army(CommandSourceStack src, int team, int count, net.minecraft.resources.ResourceLocation vehicle, net.minecraft.world.phys.Vec3 pos) {
+        var level = src.getLevel();
+        float yaw = src.getRotation().y;
+        com.frontline.entity.UnitLoadout l = new com.frontline.entity.UnitLoadout();
+        l.team = team;
+        l.mode = com.frontline.entity.UnitEnums.Mode.ATTACK.ordinal();
+        l.name = com.frontline.entity.UnitEnums.Team.byId(team).name() + " rifleman";
+        l.mainHand = com.frontline.weapon.DefaultGear.rifle(level);
+        Entity proto;
+        if (vehicle == null) {
+            proto = SpawnService.soldier(level, l, pos, yaw, src.getPlayer());
+        } else {
+            net.minecraft.nbt.CompoundTag d = new net.minecraft.nbt.CompoundTag();
+            d.putString("vehicle", vehicle.toString());
+            d.putInt("team", team);
+            d.putBoolean("crew", true);
+            d.putInt("mode", com.frontline.entity.UnitEnums.Mode.ATTACK.ordinal());
+            proto = SpawnService.spawnVehicle(src.getPlayer(), level, d, l, pos, yaw);
+        }
+        if (proto == null) {
+            src.sendFailure(Component.literal("Could not spawn the prototype unit"));
+            return 0;
+        }
+        if (!com.frontline.sim.BattleSim.supports(proto)) {
+            src.sendFailure(Component.literal("Mass armies support soldiers and ground vehicles (tanks, cars); " + proto.getType().toShortString() + " stays a single unit"));
+            return 0;
+        }
+        int n = com.frontline.sim.BattleSim.get(level).spawnArmy(level, proto, count, pos, yaw);
+        src.sendSuccess(() -> Component.literal("Army of " + n + (vehicle == null ? " soldiers" : "x " + vehicle) + " for team " + team), true);
+        return n;
+    }
+
+    private static com.mojang.brigadier.builder.LiteralArgumentBuilder<CommandSourceStack> armyCommand() {
+        var team = Commands.argument("team", IntegerArgumentType.integer(0, 3));
+        var count = Commands.argument("count", IntegerArgumentType.integer(1, 100000));
+        var posArg = net.minecraft.commands.arguments.coordinates.Vec3Argument.vec3();
+        return Commands.literal("army").then(team.then(count
+                .then(Commands.literal("soldiers")
+                        .executes(c -> army(c.getSource(), IntegerArgumentType.getInteger(c, "team"), IntegerArgumentType.getInteger(c, "count"), null, c.getSource().getPosition()))
+                        .then(Commands.argument("pos", posArg)
+                                .executes(c -> army(c.getSource(), IntegerArgumentType.getInteger(c, "team"), IntegerArgumentType.getInteger(c, "count"), null,
+                                        net.minecraft.commands.arguments.coordinates.Vec3Argument.getVec3(c, "pos")))))
+                .then(Commands.literal("vehicle").then(Commands.argument("vehicle", net.minecraft.commands.arguments.ResourceLocationArgument.id())
+                        .executes(c -> army(c.getSource(), IntegerArgumentType.getInteger(c, "team"), IntegerArgumentType.getInteger(c, "count"),
+                                net.minecraft.commands.arguments.ResourceLocationArgument.getId(c, "vehicle"), c.getSource().getPosition()))
+                        .then(Commands.argument("pos", posArg)
+                                .executes(c -> army(c.getSource(), IntegerArgumentType.getInteger(c, "team"), IntegerArgumentType.getInteger(c, "count"),
+                                        net.minecraft.commands.arguments.ResourceLocationArgument.getId(c, "vehicle"),
+                                        net.minecraft.commands.arguments.coordinates.Vec3Argument.getVec3(c, "pos"))))))));
+    }
+
     private static int status(CommandSourceStack src) {
         int n = 0;
         for (Entity e : src.getLevel().getAllEntities()) {
@@ -168,6 +223,8 @@ public final class FrontlineCommands {
         }
         int fn = n;
         src.sendSuccess(() -> Component.literal(fn + " soldiers"), false);
+        String sim = com.frontline.sim.BattleSim.get(src.getLevel()).status();
+        src.sendSuccess(() -> Component.literal(sim), false);
         return n;
     }
 
@@ -265,14 +322,17 @@ public final class FrontlineCommands {
                             n++;
                         }
                     }
+                    int records = com.frontline.sim.BattleSim.get(c.getSource().getLevel()).clear(-1);
                     int fn = n;
-                    c.getSource().sendSuccess(() -> Component.literal("Removed " + fn + " soldiers"), true);
-                    return n;
+                    c.getSource().sendSuccess(() -> Component.literal("Removed " + fn + " soldiers and " + records + " mass battle units"), true);
+                    return n + records;
                 }))
+                .then(armyCommand())
                 .then(Commands.literal("vehicle").then(Commands.argument("target", EntityArgument.entity())
                         .then(Commands.literal("info").executes(c -> {
                             Entity v = EntityArgument.getEntity(c, "target");
                             VehicleAiData data = v.getData(ModAttachments.VEHICLE_AI);
+                            com.frontline.vehicle.VehicleController.debug = true;   // from now on the controllers fill dbg
                             c.getSource().sendSuccess(() -> Component.literal(String.format(
                                     "%s kind=%s ai=%s team=%d mode=%d phase=%d yaw=%.1f pitch=%.1f roll=%.1f vel=%s dbg=%s",
                                     v.getType().toShortString(), SuperbCompat.kind(v), data.enabled, data.team, data.mode, data.flightPhase,

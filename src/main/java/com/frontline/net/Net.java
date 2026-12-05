@@ -98,6 +98,72 @@ public final class Net {
         @Override public Type<? extends CustomPacketPayload> type() { return TYPE; }
     }
 
+    /**
+     * Mass battle records near the player (sent every 10 ticks): per unit id, side, kind, position, yaw (1/256 turn) and
+     * health (0..255); shots (from xyz, to xyz) and deaths (xyz) since the last snapshot, for tracers and explosions.
+     */
+    public record SimSnapshot(int[] ids, byte[] teams, byte[] kinds, float[] pos, byte[] yaws, byte[] hps,
+                              float[] shots, byte[] shotKinds, float[] deaths, byte[] deathKinds) implements CustomPacketPayload {
+        public static final Type<SimSnapshot> TYPE = new Type<>(id("sim_snapshot"));
+        public static final StreamCodec<FriendlyByteBuf, SimSnapshot> CODEC = StreamCodec.of(
+                (buf, p) -> {
+                    int n = p.ids.length;
+                    buf.writeVarInt(n);
+                    for (int i = 0; i < n; i++) {
+                        buf.writeVarInt(p.ids[i]);
+                        buf.writeByte(p.teams[i]);
+                        buf.writeByte(p.kinds[i]);
+                        buf.writeFloat(p.pos[i * 3]);
+                        buf.writeFloat(p.pos[i * 3 + 1]);
+                        buf.writeFloat(p.pos[i * 3 + 2]);
+                        buf.writeByte(p.yaws[i]);
+                        buf.writeByte(p.hps[i]);
+                    }
+                    buf.writeVarInt(p.shotKinds.length);
+                    for (int i = 0; i < p.shotKinds.length; i++) {
+                        for (int j = 0; j < 6; j++) buf.writeFloat(p.shots[i * 6 + j]);
+                        buf.writeByte(p.shotKinds[i]);
+                    }
+                    buf.writeVarInt(p.deathKinds.length);
+                    for (int i = 0; i < p.deathKinds.length; i++) {
+                        for (int j = 0; j < 3; j++) buf.writeFloat(p.deaths[i * 3 + j]);
+                        buf.writeByte(p.deathKinds[i]);
+                    }
+                },
+                buf -> {
+                    int n = buf.readVarInt();
+                    int[] ids = new int[n];
+                    byte[] teams = new byte[n], kinds = new byte[n], yaws = new byte[n], hps = new byte[n];
+                    float[] pos = new float[n * 3];
+                    for (int i = 0; i < n; i++) {
+                        ids[i] = buf.readVarInt();
+                        teams[i] = buf.readByte();
+                        kinds[i] = buf.readByte();
+                        pos[i * 3] = buf.readFloat();
+                        pos[i * 3 + 1] = buf.readFloat();
+                        pos[i * 3 + 2] = buf.readFloat();
+                        yaws[i] = buf.readByte();
+                        hps[i] = buf.readByte();
+                    }
+                    int s = buf.readVarInt();
+                    float[] shots = new float[s * 6];
+                    byte[] sk = new byte[s];
+                    for (int i = 0; i < s; i++) {
+                        for (int j = 0; j < 6; j++) shots[i * 6 + j] = buf.readFloat();
+                        sk[i] = buf.readByte();
+                    }
+                    int d = buf.readVarInt();
+                    float[] deaths = new float[d * 3];
+                    byte[] dk = new byte[d];
+                    for (int i = 0; i < d; i++) {
+                        for (int j = 0; j < 3; j++) deaths[i * 3 + j] = buf.readFloat();
+                        dk[i] = buf.readByte();
+                    }
+                    return new SimSnapshot(ids, teams, kinds, pos, yaws, hps, shots, sk, deaths, dk);
+                });
+        @Override public Type<? extends CustomPacketPayload> type() { return TYPE; }
+    }
+
     public static void register(RegisterPayloadHandlersEvent event) {
         PayloadRegistrar r = event.registrar("1");
         r.playToServer(CommanderMode.TYPE, CommanderMode.CODEC, (p, ctx) -> ctx.enqueueWork(() -> CommandService.commanderMode((ServerPlayer) ctx.player(), p)));
@@ -107,6 +173,7 @@ public final class Net {
         r.playToClient(KnockdownPayload.TYPE, KnockdownPayload.CODEC, (p, ctx) -> ctx.enqueueWork(() -> com.frontline.client.ClientNet.knockdown(p)));
         r.playToClient(State.TYPE, State.CODEC, (p, ctx) -> ctx.enqueueWork(() -> com.frontline.client.ClientNet.state(p)));
         r.playToClient(LoadoutData.TYPE, LoadoutData.CODEC, (p, ctx) -> ctx.enqueueWork(() -> com.frontline.client.ClientNet.loadoutData(p)));
+        r.playToClient(SimSnapshot.TYPE, SimSnapshot.CODEC, (p, ctx) -> ctx.enqueueWork(() -> com.frontline.client.ClientNet.simSnapshot(p)));
     }
 
     @SuppressWarnings("unused")
