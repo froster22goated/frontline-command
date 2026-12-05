@@ -1,4 +1,4 @@
-﻿# Frontline Command (Minecraft 1.21.1, NeoForge)
+# Frontline Command (Minecraft 1.21.1, NeoForge)
 
 Smart AI soldiers for modded warfare, with an RTS commander mode.
 
@@ -28,7 +28,7 @@ Download the jar from this repository's **Releases** page and put it in your `mo
 ## Commander view
 
 **Top bar**
-- **Pause / Â½Ã— / 1Ã— / 2Ã— / 4Ã—:** pause or change the game speed.
+- **Pause / ½× / 1× / 2× / 4×:** pause or change the game speed.
 - **AI: live / paused:** freezes every AI while the world keeps running.
 - **Side:** which team you command.
 - **Exit.**
@@ -37,7 +37,7 @@ Download the jar from this repository's **Releases** page and put it in your `mo
 
 **Selecting units**
 - Left-click a unit to select it, or drag a box over several.
-- **Ctrl+1â€“9** saves a group; **1â€“9** recalls it.
+- **Ctrl+1–9** saves a group; **1–9** recalls it.
 
 **Mouse orders**
 
@@ -49,12 +49,12 @@ Download the jar from this repository's **Releases** page and put it in your `mo
 | Right-click a vehicle | Board it |
 | Alt + right-click (aircraft selected) | Land |
 
-**Keys:** **H** stop / hold Â· **G** dismount Â· **X** possess Â· **P** pause Â· **Delete** remove the selected units (vehicles with their crew) Â· **Esc** exit.
+**Keys:** **H** stop / hold · **G** dismount · **X** possess · **P** pause · **Delete** remove the selected units (vehicles with their crew) · **Esc** exit.
 
 **Troops tab**
 - **Unit: … ▼** opens **Saved units**: the built-in templates and your own presets. Double-click one to spawn with it. It is copied, so editing the unit never changes the saved preset. **Save current unit** stores what you set up under a name, and asks before overwriting.
 - Team, mode, smartness, squad size and formation.
-- **Edit loadout / AIâ€¦** opens the loadout editor. It sets gun and attachments, off-hand, armor, Curios (uniform, mask, shoulder padsâ€¦), skin, ammo, grenades, and all AI stats.
+- **Edit loadout / AI…** opens the loadout editor. It sets gun and attachments, off-hand, armor, Curios (uniform, mask, shoulder pads…), skin, ammo, grenades, and all AI stats.
 
 **Ground and Air tabs**
 - The list shows every Superb Warfare vehicle; pick one.
@@ -100,7 +100,7 @@ In first person, your arms show the unit's uniform or armor sleeves. This works 
   - Vision uses a field of view, range, darkness and the target's movement.
   - Hearing picks up gunshots (suppressed guns are quieter), explosions, impacts and close footsteps.
   - **Light** gives you away: flashlights, lasers and muzzle flashes at night.
-- **Smartness (0â€“100 %)** scales reaction time, spotting, how well cover is chosen, flanking, grenade use, target priority and headshots.
+- **Smartness (0–100 %)** scales reaction time, spotting, how well cover is chosen, flanking, grenade use, target priority and headshots.
 - **Courage** decides how quickly a unit is suppressed and when a wounded unit falls back.
 - **Combat**
   - Takes cover when hurt, suppressed or reloading. Low health means cover first, then bandaging (if allowed).
@@ -113,7 +113,7 @@ In first person, your arms show the unit's uniform or armor sleeves. This works 
   - Jets dive, strafe and land back on their runway.
   - Vehicles never run dry: crews carry a virtual creative ammo box.
 
-## Commands (`/frontline â€¦`, operator)
+## Commands (`/frontline …`, operator)
 
 | Command | What it does |
 |---|---|
@@ -124,7 +124,7 @@ In first person, your arms show the unit's uniform or armor sleeves. This works 
 | `pause` / `play` / `speed <x>` / `aipause` | Battle time controls. |
 | `status` | Battle overview. |
 | `debug <units>` | Print what each soldier's brain is doing. |
-| `vehicle info` | Vehicle AI state (+ `keys/mouse/calibrateâ€¦` for testing). |
+| `vehicle info` | Vehicle AI state (+ `keys/mouse/calibrate…` for testing). |
 | `clear` | Remove soldiers. |
 | `preset list` | List saved unit presets. |
 | `preset spawn <name> [count] [pos]` | Spawn soldiers from a saved preset where you stand (or at `pos`). Quote names with spaces. |
