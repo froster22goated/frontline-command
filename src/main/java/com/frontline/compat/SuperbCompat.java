@@ -160,10 +160,16 @@ public final class SuperbCompat {
     }
 
     public static void startEngine(Entity vehicle) {
+        // Frontline Combat Pack vehicles have their own hold-to-start engine that blocks input until running
+        if (FcpCompat.manages(vehicle)) {
+            FcpCompat.holdStart(vehicle);
+            return;
+        }
         if (vehicle instanceof VehicleEntity v && !v.getEngineStart()) v.setEngineStart(true);
     }
 
     public static boolean engineReady(Entity vehicle) {
+        if (FcpCompat.manages(vehicle)) return FcpCompat.running(vehicle);
         try {
             return !(vehicle instanceof VehicleEntity v) || v.getEngineStartOver() || v.getEngineStart();
         } catch (Throwable t) {

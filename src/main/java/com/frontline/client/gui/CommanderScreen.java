@@ -50,6 +50,10 @@ public class CommanderScreen extends Screen {
     static int formation;
     static boolean spawnTool = true;
     static VehicleCatalog.Entry vehicle;
+    /** Vehicle list filters: name/id search and source mod (namespace; empty = all mods). */
+    static String vehicleSearch = "", vehicleMod = "";
+    /** Height of the search box + mod filter rows above the vehicle list. */
+    static final int LIST_FILTERS = 40;
     static boolean crew = true, fullCrew;
     static int vehicleMode = UnitEnums.Mode.ATTACK.ordinal();
     static int vehicleSmart = 60;
@@ -180,15 +184,47 @@ public class CommanderScreen extends Screen {
         addRenderableWidget(Widgets.dynamic(x, y, w, 18, () -> spawnTool ? "§aPlace: click the map" : "Place tool: OFF", () -> spawnTool = !spawnTool));
     }
 
-    private List<VehicleCatalog.Entry> vehicles(boolean air) {
+    private static List<VehicleCatalog.Entry> allVehicles(boolean air) {
         return air ? VehicleCatalog.air() : VehicleCatalog.ground();
     }
 
+    /** The vehicle list as shown: filtered by the search box and the mod button. */
+    private List<VehicleCatalog.Entry> vehicles(boolean air) {
+        return VehicleCatalog.filter(allVehicles(air), vehicleMod, vehicleSearch);
+    }
+
+    /** Top of the 8-row vehicle list (below the search and mod filter rows). */
+    private int listTop() {
+        return TOP + 22 + LIST_FILTERS - sideScroll;
+    }
+
     private void vehicleTab(int x, int y, int w, boolean air) {
-        List<VehicleCatalog.Entry> list = vehicles(air);
-        if (vehicle == null || !list.contains(vehicle)) vehicle = list.isEmpty() ? null : list.get(0);
-        // list area is drawn in render(); reserve 8 rows
-        y += 8 * 11 + 6;
+        List<VehicleCatalog.Entry> all = allVehicles(air);
+        if (vehicle == null || !all.contains(vehicle)) vehicle = all.isEmpty() ? null : all.get(0);
+        // search box + source mod filter (addons add hundreds of vehicles)
+        EditBox search = new EditBox(font, x, y + 1, w, 16, Component.literal("Search vehicles"));
+        search.setHint(Component.literal("Search vehicles...").withStyle(net.minecraft.ChatFormatting.DARK_GRAY));
+        search.setMaxLength(48);
+        search.setValue(vehicleSearch);
+        search.setResponder(s -> {
+            vehicleSearch = s;
+            listScroll = 0;
+        });
+        addRenderableWidget(search);
+        y += 20;
+        addRenderableWidget(Widgets.dynamic(x, y, w, 18,
+                () -> "Mod: " + (vehicleMod.isEmpty() ? "All (" + allVehicles(air).size() + ")" : VehicleCatalog.modName(vehicleMod)),
+                () -> {
+                    List<String> mods = new ArrayList<>();
+                    mods.add("");
+                    mods.addAll(VehicleCatalog.mods().keySet());
+                    int i = Math.max(0, mods.indexOf(vehicleMod));
+                    vehicleMod = mods.get(Math.floorMod(i + (hasShiftDown() ? -1 : 1), mods.size()));
+                    listScroll = 0;
+                }));
+        y += 20;
+        // list area is drawn in render(); reserve 8 rows (+ a hint line on the Air tab)
+        y += 8 * 11 + (air ? 16 : 6);
         addRenderableWidget(Widgets.dynamic(x, y, w / 2 - 1, 18, () -> "Crew: " + (crew ? "ON" : "OFF"), () -> crew = !crew));
         addRenderableWidget(Widgets.dynamic(x + w / 2 + 1, y, w / 2 - 1, 18, () -> fullCrew ? "All seats" : "Gun seats", () -> fullCrew = !fullCrew));
         y += 20;
@@ -404,6 +440,8 @@ public class CommanderScreen extends Screen {
     @Override
     public boolean mouseClicked(double mx, double my, int button) {
         if (super.mouseClicked(mx, my, button)) return true;
+        // clicking anywhere else leaves the vehicle search box, so WASD moves the camera again
+        if (getFocused() instanceof EditBox) setFocused(null);
         if (tab == Tab.VEHICLES || tab == Tab.AIR) {
             if (clickVehicleList(mx, my)) return true;
         }
@@ -449,9 +487,9 @@ public class CommanderScreen extends Screen {
     @Override
     public boolean mouseScrolled(double mx, double my, double sx, double sy) {
         if (!inWorld(mx, my)) {
-            int ly = TOP + 22 - sideScroll;
+            int ly = listTop();
             boolean overList = (tab == Tab.VEHICLES || tab == Tab.AIR) && my >= ly && my <= ly + 8 * 11;
-            if (overList) listScroll = Math.max(0, listScroll - (int) Math.signum(sy));
+            if (overList) listScroll = Math.max(0, listScroll - (int) Math.signum(sy) * (hasShiftDown() ? 8 : 3));
             else if (sideMax > 0) {
                 sideScroll = Mth.clamp(sideScroll - (int) Math.signum(sy) * 20, 0, sideMax);
                 rebuildWidgets();
@@ -647,7 +685,7 @@ public class CommanderScreen extends Screen {
     }
 
     private boolean clickVehicleList(double mx, double my) {
-        int x = width - SIDE + 4, y = TOP + 22 - sideScroll, w = SIDE - 8;
+        int x = width - SIDE + 4, y = listTop(), w = SIDE - 8;
         if (my < TOP + 20 || mx < x || mx > x + w || my < y || my > y + 8 * 11) return false;
         List<VehicleCatalog.Entry> list = vehicles(tab == Tab.AIR);
         int idx = listScroll + (int) ((my - y) / 11);
@@ -908,10 +946,10 @@ public class CommanderScreen extends Screen {
             g.drawString(font, font.plainSubstrByWidth(infantry.mainHand.isEmpty() ? "No weapon" : infantry.mainHand.getHoverName().getString(), w), x, y, 0xFFE6E6E6);
             g.drawString(font, "HP " + (int) infantry.maxHealth + "  Acc " + infantry.accuracy + "%  Nades " + infantry.grenades, x, y + 10, 0xFF9AA4AE);
         } else if (tab == Tab.VEHICLES || tab == Tab.AIR) {
-            int y = TOP + 22 - sideScroll;
+            int y = listTop();
             List<VehicleCatalog.Entry> list = vehicles(tab == Tab.AIR);
             g.fill(x, y, x + w, y + 8 * 11, 0xFF1A1F24);
-            if (list.isEmpty()) g.drawString(font, "No Superb Warfare vehicles", x + 2, y + 2, 0xFFE07070);
+            if (list.isEmpty()) g.drawString(font, allVehicles(tab == Tab.AIR).isEmpty() ? "No Superb Warfare vehicles" : "No matching vehicles", x + 2, y + 2, 0xFFE07070);
             listScroll = Math.min(listScroll, Math.max(0, list.size() - 8));
             for (int i = 0; i < 8 && listScroll + i < list.size(); i++) {
                 VehicleCatalog.Entry e = list.get(listScroll + i);
@@ -926,13 +964,19 @@ public class CommanderScreen extends Screen {
                     case BOAT -> "[B]";
                     default -> "[W]";
                 };
-                g.drawString(font, font.plainSubstrByWidth(k + " " + e.name(), w - 4), x + 2, ry + 2, 0xFFE6E6E6, false);
+                // source mod tag on the right when the list mixes mods
+                String tag = vehicleMod.isEmpty() ? VehicleCatalog.modTag(e.mod()) : "";
+                int tagW = tag.isEmpty() ? 0 : font.width(tag) + 4;
+                g.drawString(font, font.plainSubstrByWidth(k + " " + e.name(), w - 4 - tagW), x + 2, ry + 2, 0xFFE6E6E6, false);
+                if (!tag.isEmpty()) g.drawString(font, tag, x + w - 2 - font.width(tag), ry + 2, 0xFF7F8C99, false);
             }
+            // hint line under the list (space reserved in vehicleTab)
+            int hy = y + 8 * 11 + 3;
             if (tab == Tab.AIR && vehicle != null && vehicle.kind() == SuperbCompat.Kind.JET && !airborne) {
-                String msg = runwayStart == null ? "Jet: click the START of a runway" : "Jet: click the END of the runway";
-                g.drawString(font, msg, x, height - 34, 0xFFFFE080);
+                String msg = runwayStart == null ? "Jet: click runway START" : "Jet: click runway END";
+                g.drawString(font, msg, x, hy, 0xFFFFE080);
             } else if (tab == Tab.AIR && vehicle != null && vehicle.kind() == SuperbCompat.Kind.HELICOPTER) {
-                g.drawString(font, "Helicopter: click anywhere", x, height - 34, 0xFF9AA4AE);
+                g.drawString(font, "Helicopter: click anywhere", x, hy, 0xFF9AA4AE);
             }
         } else if (tab == Tab.ORDERS && CommanderClient.selected.isEmpty()) {
             g.drawString(font, "Select units first", x, height - 34, 0xFFE07070);

@@ -30,6 +30,7 @@ neoForge {
             systemProperty 'frontline.autotest.gun', System.getenv('FL_GUN') ?: ''
             systemProperty 'frontline.autotest.anim', System.getenv('FL_ANIM') ?: 'false'
             systemProperty 'frontline.autotest.fight', System.getenv('FL_FIGHT') ?: 'false'
+            systemProperty 'frontline.autotest.addons', System.getenv('FL_ADDONS') ?: 'false'
         }
         configureEach {
             systemProperty 'forge.logging.markers', 'REGISTRIES'

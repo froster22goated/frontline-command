@@ -418,7 +418,108 @@ public final class ClientAutoTest {
                 mc.screen);
     }
 
+    // ------------------------------------------------------------------ addon vehicles
+    /** -Dfrontline.autotest.addons=true: addon vehicles are listed, and AI crews start (FCP engines) and drive them. */
+    private static final boolean ADDONS = Boolean.getBoolean("frontline.autotest.addons");
+    private static final String[] addonPicks = new String[3];
+    private static final int[] addonIds = {-1, -1, -1};
+    private static final Vec3[] addonStart = new Vec3[3];
+
+    private static void addonsStep(Minecraft mc) {
+        MinecraftServer srv = mc.getSingleplayerServer();
+        if (t == 40) {
+            mc.options.hideGui = false;
+            server(mc, "time set 6000", "gamerule doDaylightCycle false", "weather clear", "kill @e[type=!player]",
+                    "gamemode spectator @p", "difficulty peaceful", "tp @p 0.5 -35 -35 0 25");
+        }
+        if (t == 60) {
+            var all = VehicleCatalog.all();
+            java.util.Map<String, int[]> per = new java.util.TreeMap<>();
+            for (var e : all) per.computeIfAbsent(e.mod(), k -> new int[2])[e.kind() == com.frontline.compat.SuperbCompat.Kind.HELICOPTER || e.kind() == com.frontline.compat.SuperbCompat.Kind.JET ? 1 : 0]++;
+            per.forEach((ns, c) -> log("addons catalog " + ns + " ground=" + c[0] + " air=" + c[1]));
+            log("addons search 'btr' (all mods) = " + VehicleCatalog.filter(VehicleCatalog.ground(), "", "btr").size()
+                    + ", mod=fcp only = " + VehicleCatalog.filter(VehicleCatalog.ground(), "fcp", "").size());
+            addonPicks[0] = pick(VehicleCatalog.ground(), "fcp", "btr80", "gaz66");
+            addonPicks[1] = pick(VehicleCatalog.air(), "fcp", "mi17", "mi8");
+            addonPicks[2] = pick(VehicleCatalog.ground(), "ashvehicle");
+            log("addons picks " + java.util.Arrays.toString(addonPicks));
+            srv.execute(() -> {
+                ServerLevel level = srv.overworld();
+                UnitLoadout crew = new UnitLoadout();
+                crew.name = "Crew";
+                crew.maxHealth = 100;
+                for (int i = 0; i < 3; i++) {
+                    if (addonPicks[i] == null) continue;
+                    net.minecraft.nbt.CompoundTag data = new net.minecraft.nbt.CompoundTag();
+                    data.putString("vehicle", addonPicks[i]);
+                    data.putBoolean("crew", true);
+                    data.putInt("team", 0);
+                    data.putInt("mode", com.frontline.entity.UnitEnums.Mode.ATTACK.ordinal());
+                    data.putDouble("cruise", 20);
+                    Vec3 at = new Vec3(-20 + i * 20 + 0.5, -60, 0.5);
+                    Entity v = SpawnService.spawnVehicle(null, level, data, crew, at, 0);
+                    addonIds[i] = v == null ? -1 : v.getId();
+                    if (v == null) {
+                        log("addons spawn FAILED " + addonPicks[i]);
+                        continue;
+                    }
+                    addonStart[i] = v.position();
+                    var d = v.getData(com.frontline.registry.ModAttachments.VEHICLE_AI);
+                    d.order = new com.frontline.command.Order(com.frontline.command.Order.Type.MOVE, at.add(0, 0, 70), null, 0, false);
+                    log("addons spawned " + addonPicks[i] + " id=" + v.getId() + " kind=" + com.frontline.compat.SuperbCompat.kind(v)
+                            + " crew=" + v.getPassengers().size() + " fcpEngine=" + com.frontline.compat.FcpCompat.manages(v)
+                            + " energy=" + String.format("%.2f", com.frontline.compat.SuperbCompat.energy(v)));
+                }
+            });
+        }
+        if (t > 60 && t % 40 == 0) srv.execute(() -> {
+            for (int i = 0; i < 3; i++) {
+                if (addonIds[i] < 0) continue;
+                Entity v = srv.overworld().getEntity(addonIds[i]);
+                if (v == null) {
+                    log("addons " + addonPicks[i] + " GONE");
+                    continue;
+                }
+                log(String.format("addons %s t=%d moved=%.1f y=%.1f running=%s ready=%s energy=%.2f crew=%d hp=%.2f",
+                        addonPicks[i], t, v.position().distanceTo(addonStart[i]), v.getY(),
+                        com.frontline.compat.FcpCompat.running(v), com.frontline.compat.SuperbCompat.engineReady(v),
+                        com.frontline.compat.SuperbCompat.energy(v), v.getPassengers().size(), com.frontline.compat.SuperbCompat.health(v)));
+            }
+        });
+        if (t == 200 || t == 400) shot(mc, "addons_t" + t);
+        if (t == 420) {
+            CommanderClient.toggleCommander();
+        }
+        if (t == 440) tab(mc, CommanderScreen.Tab.VEHICLES);
+        if (t == 460) shot(mc, "addons_menu_ground");
+        if (t == 470) {
+            CommanderScreen.vehicleMod = "fcp";
+            CommanderScreen.vehicleSearch = "btr";
+            if (mc.screen instanceof CommanderScreen cs) cs.resize(mc, cs.width, cs.height);
+        }
+        if (t == 490) shot(mc, "addons_menu_filtered");
+        if (t == 500) {
+            CommanderScreen.vehicleMod = "";
+            CommanderScreen.vehicleSearch = "";
+            tab(mc, CommanderScreen.Tab.AIR);
+        }
+        if (t == 520) shot(mc, "addons_menu_air");
+        if (t == 540) mc.stop();
+    }
+
+    /** First catalog entry of {@code mod} whose id path is one of {@code prefer}, else the first of that mod. */
+    private static String pick(java.util.List<VehicleCatalog.Entry> list, String mod, String... prefer) {
+        for (String p : prefer)
+            for (var e : list) if (e.mod().equals(mod) && e.id().getPath().equals(p)) return e.id().toString();
+        for (var e : list) if (e.mod().equals(mod)) return e.id().toString();
+        return null;
+    }
+
     private static void step(Minecraft mc) {
+        if (ADDONS) {
+            addonsStep(mc);
+            return;
+        }
         if (FIGHT) {
             fightStep(mc);
             return;

@@ -57,7 +57,9 @@ Download the jar from this repository's **Releases** page and put it in your `mo
 - **Edit loadout / AI…** opens the loadout editor. It sets gun and attachments, off-hand, armor, Curios (uniform, mask, shoulder pads…), skin, ammo, grenades, and all AI stats.
 
 **Ground and Air tabs**
-- The list shows every Superb Warfare vehicle; pick one.
+- The list shows every Superb Warfare vehicle, including those from addons such as Frontline Combat Pack and AshVehicle; pick one. The tag on the right says which mod a vehicle comes from.
+- Type in **Search vehicles...** to filter by name. **Mod: All** cycles through the mods that add vehicles (Shift-click goes back). The mouse wheel scrolls the list 3 rows at a time (Shift: 8).
+- Frontline Combat Pack engines have to be started. AI crews do this themselves, so a vehicle may sit for a few seconds before it moves; FCP helicopters spin their rotor up for about 20 seconds before they lift off.
 - **Crew: ON/OFF** chooses between a full AI crew and an empty vehicle.
 - **Gun seats** also fills the gunner seats.
 - **Edit crew loadout** sets the crew's gear.

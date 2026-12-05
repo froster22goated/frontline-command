@@ -222,6 +222,11 @@ public final class VehicleController {
 
     private static void ground(ServerLevel level, Entity v, VehicleAiData d, SoldierEntity driver, @Nullable Contact target) {
         SuperbCompat.startEngine(v);
+        if (!SuperbCompat.engineReady(v)) {
+            // engine still starting (Frontline Combat Pack: a few seconds); input is ignored until it runs
+            SuperbCompat.drive(v, (short) 0);
+            return;
+        }
         boolean tracked = SuperbCompat.kind(v) == Kind.TRACKED;
         double standoff = tracked ? 45 : 30;
         Vec3 goal = goal(v, d, target, standoff);

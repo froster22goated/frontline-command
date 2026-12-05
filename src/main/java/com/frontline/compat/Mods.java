@@ -12,6 +12,8 @@ public final class Mods {
     public static final boolean RAGDOLLIFIED = loaded("ragdollified");
     public static final boolean GECKOLIB = loaded("geckolib");
     public static final boolean PLAYER_ANIMATOR = loaded("playeranimator");
+    /** Frontline Combat Pack (Superb Warfare addon), which adds its own hold-to-start engines. */
+    public static final boolean FCP = loaded("fcp");
 
     private Mods() {}
 
