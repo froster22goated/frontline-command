@@ -1,0 +1,4 @@
+{
+  "entities": ["frontline:soldier"],
+  "slots": ["uniform", "mask", "backpack", "shoulderpads", "back", "head", "necklace", "body", "belt", "hands", "bracelet", "ring", "charm"]
+}

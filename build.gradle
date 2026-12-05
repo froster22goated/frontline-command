@@ -1,0 +1,69 @@
+plugins {
+    id 'java-library'
+    id 'net.neoforged.moddev' version '2.0.149'
+}
+
+version = mod_version
+group = mod_group_id
+base { archivesName = "frontline-neoforge-${minecraft_version}" }
+
+java.toolchain.languageVersion = JavaLanguageVersion.of(21)
+
+neoForge {
+    version = project.neo_version
+    parchment {
+        // Mojang names are used at runtime on 1.21.1; parchment only adds parameter names.
+        mappingsVersion = '2024.11.17'
+        minecraftVersion = '1.21.1'
+    }
+    runs {
+        client { client() }
+        server { server(); programArgument '--nogui' }
+        // dev only: boots into run/saves/ftest and runs ClientAutoTest (screenshots in run/screenshots)
+        clientTest {
+            client()
+            gameDirectory = file(System.getenv('FL_RUNDIR') ?: 'run')
+            programArguments.addAll('--width', '1280', '--height', '720')
+            systemProperty 'frontline.autotest', 'true'
+            systemProperty 'frontline.autotest.sleeves', System.getenv('FL_SLEEVES') ?: 'false'
+            systemProperty 'frontline.autotest.range', System.getenv('FL_RANGE') ?: 'false'
+            systemProperty 'frontline.autotest.gun', System.getenv('FL_GUN') ?: ''
+            systemProperty 'frontline.autotest.anim', System.getenv('FL_ANIM') ?: 'false'
+            systemProperty 'frontline.autotest.fight', System.getenv('FL_FIGHT') ?: 'false'
+        }
+        configureEach {
+            systemProperty 'forge.logging.markers', 'REGISTRIES'
+            logLevel = org.slf4j.event.Level.INFO
+        }
+    }
+    mods {
+        "${mod_id}" { sourceSet(sourceSets.main) }
+    }
+}
+
+repositories {
+    mavenCentral()
+}
+
+dependencies {
+    // Optional integrations: compiled against the exact jars from the user's modpack,
+    // never bundled. Every call site is guarded by ModList checks at runtime.
+    compileOnly fileTree(dir: 'libs', include: ['*.jar'])
+    compileOnly 'org.jetbrains.kotlin:kotlin-stdlib:2.0.21'
+}
+
+var generateModMetadata = tasks.register("generateModMetadata", ProcessResources) {
+    var replaceProperties = [minecraft_version: minecraft_version, neo_version: neo_version,
+                             mod_id: mod_id, mod_name: mod_name, mod_version: mod_version]
+    inputs.properties replaceProperties
+    expand replaceProperties
+    from "src/main/templates"
+    into "build/generated/sources/modMetadata"
+}
+sourceSets.main.resources.srcDir generateModMetadata
+neoForge.ideSyncTask generateModMetadata
+
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
+    options.compilerArgs << '-Xlint:-deprecation'
+}

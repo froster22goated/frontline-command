@@ -1,0 +1,18 @@
+{
+  "itemGroup.frontline": "Frontline Command",
+  "entity.frontline.soldier": "Soldier",
+  "entity.frontline.frag_grenade": "Frag Grenade",
+  "item.frontline.frag_grenade": "Frag Grenade",
+  "item.frontline.soldier_spawn_egg": "Soldier Spawn Egg",
+  "key.categories.frontline": "Frontline Command",
+  "key.frontline.commander": "Commander mode (RTS) / leave possessed unit",
+  "key.frontline.release": "Release possessed unit (stay here)",
+  "frontline.commander": "Commander",
+  "frontline.msg.no_permission": "You need to be an operator, in creative, or the single-player host to command.",
+  "frontline.msg.runway_short": "That runway is too short: jets need at least 40 blocks.",
+  "frontline.msg.need_runway": "Jets need a runway: click its start, then its end (or choose 'Start: airborne').",
+  "frontline.msg.cannot_possess": "That unit can't be possessed.",
+  "frontline.msg.possessing": "You are now %s",
+  "frontline.msg.unit_killed": "%s was killed",
+  "frontline.hud.possessing": "Possessing a unit  \u00b7  [%s] back to commander  \u00b7  [%s] release here"
+}

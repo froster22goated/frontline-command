@@ -1,0 +1,22 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "com.frontline.mixin",
+  "compatibilityLevel": "JAVA_21",
+  "plugin": "com.frontline.mixin.FrontlineMixinPlugin",
+  "mixins": [
+    "RagdollModelTypeMixin",
+    "TrackedEntityMixin"
+  ],
+  "client": [
+    "GeoArmorArmOnlyMixin",
+    "PlayerRendererAccessor",
+    "client.ClientLevelFarMixin",
+    "client.EntityRenderDispatcherFarMixin",
+    "client.LevelRendererFarMixin",
+    "client.GameRendererFarMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 0
+  }
+}

@@ -1,0 +1,26 @@
+# Gradle / build output
+.gradle/
+build/
+out/
+*.class
+
+# Dev run folders (worlds, logs, configs)
+run/
+runs/
+
+# Third-party mod jars used only for compiling. Download them with fetch-libs.ps1.
+libs/
+
+# IDE
+.idea/
+*.iml
+.vscode/
+.classpath
+.project
+.settings/
+bin/
+
+# OS
+Thumbs.db
+desktop.ini
+.DS_Store
